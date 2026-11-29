@@ -1,5 +1,44 @@
 # Verification log (all sessions September 28, 2026)
 
+## November 29, 2026 - Pacific Highway physical-road regressions
+
+No new captures after the owner's restriction. Release build succeeded with
+build/build-branch-origin.ps1 (MSVC Release, existing build/release).
+Final focused gate:
+`ctest --test-dir build/release -R '^(race|traffic|track_ring|snapshot|snapshot-native|view-state|level5-cliff-render)$' --output-on-failure`.
+7/7 PASS,0 skips; log build/pch-branch-final-gates.log. Native snapshot fixture
+uses CANYN level5 and explicitly checks traffic physical pointer round-trip.
+Synthetic regressions cover wrong-origin wall pushes in both directions,
+repeated split choices, default parked routing, merge half reassignment in
+both directions, copied-ring advancement, physical car steering/spawn RNG
+and selected-half build order.
+
+Existing human fixture replay (one seed anchor, no reanchoring/imported player
+state):23218 ticks identical,0 ignored golden fields;22 native render windows,
+178 placements/heights and6478 nodes match.278 nondeterministic audio-RPM
+notes,0 far-edge load notes. This is the isolated
+analysis/oracle/canyn-l5-mounted-cliff-natural-20261121.tsv fixture through the
+first split/merge and cliff; not an active full-field branch run.
+
+`oracle-sim-test.exe --driver=human analysis/oracle/canyn-l5-field-branches-20261125.tsv E:/RR`:
+13110 ticks identical; log build/pch-branch-final-field.log. The November25
+capture ended in arrest at sample1148, before first split1402, despite its
+scenario name. Exact reported live incidents and active full-field first/second
+split comparisons remain unverified. No new original frames/pixels captured.
+
+Failures resolved, not waived: original wrong-origin wall regression failed
+twice before correction (build/branch-origin-before.log); merge forward-link
+regression failed before graph-node continuity correction
+(build/branch-links-before.log). Initial half1 timer interpretation caused a
+missing RNG draw at15393; original454d10 proves row+0c is half0. Resolved before
+final gates; diagnostic build/pch-spawn-rng-diagnostic.log and failed gate
+build/pch-branch-before-half-correction.log retained. Misplaced build-order
+assertion moved to its intended split fixture. No golden altered.
+
+Receipt:build/pch-branch-verification.json records changed-source hashes.
+No installer execution. Original E:/RR DLL hash restored and no capture process
+running at the end of November25 capture work. See session handoff for scope.
+
 ## November 21, 2026 - natural unguarded cliff rendering verified
 
 The CANYN level-5 mounted-bike case now matches the working E:/RR original.

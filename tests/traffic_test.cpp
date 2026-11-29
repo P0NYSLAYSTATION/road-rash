@@ -283,6 +283,43 @@ static void test_recycled_pool_order() {
         throw std::runtime_error("car pool must reuse the last returned slot, not the first inactive");
 }
 
+static void test_physical_car_origin() {
+    rr::Course course;
+    course.root = 20;
+    course.sections.resize(1);
+    course.sections[0].samples.resize(400, rr::PathSample{0, 0, 500, 500, 512, 512});
+    course.nodes.emplace(20, rr::CourseNode{20, 0, 40, 0, 0, 400});
+    course.nodes.emplace(40, rr::CourseNode{40, 4});
+    rr::TrackRing ring(course, 4);
+    const rr::TrackRing::Random random = [] { return 0u; };
+    ring.setup(50 * 256, random, {});
+    rr::VehicleLibrary library(synthetic_container(0));
+    rr::TrafficSystem system(library, synthetic_exe());
+    system.configure(6);
+    system.set_spawn_enabled(false);
+    system.set_ring_source([&](int32_t) { return &ring; });
+    std::vector<rr::RouteSample> stale(400, lane_sample(512, 512));
+    for (auto& sample : stale) sample.offset = 10000;
+    auto& car = system.cars_mut()[0];
+    car.active = true; car.kind = 0; car.lane = 0; car.phase = 256;
+    car.position = car.slice_position = 100 * 256; car.slice_half = 0;
+    car.lateral = 125 * 256; car.motion.u8(0xc0) = 7;
+    car.last_tick = 0; car.next_tick = 1;
+    system.run_car(0, stale, 50 * 256, ring.front_q8(), 50 * 256, 0, random, 1, 0);
+    if (car.steer_error != 0)
+        throw std::runtime_error("level-5 traffic must steer in its physical road origin, not a stale route");
+    rr::TrafficSystem timers(library, synthetic_exe());
+    timers.configure(6); timers.set_spawn_enabled(false);
+    timers.set_ring_source([&](int32_t) { return &ring; });
+    for (auto& sample : stale) sample.path.left_q8 = sample.path.right_q8 = 0;
+    uint32_t draws = 0;
+    const rr::TrackRing::Random counted = [&] { ++draws; return 0u; };
+    for (uint32_t tick = 1; tick <= 391; ++tick)
+        timers.countdown_step(stale, ring.front_q8(), counted, tick);
+    if (draws != 2)
+        throw std::runtime_error("live physical lanes must determine both expired spawn-timer RNG draws");
+}
+
 static void test_physical_lane_probe() {
     rr::Course course;
     course.root = 20;
@@ -1601,6 +1638,7 @@ int main() {
         test_lane_validity_stop();
         test_lane_validity_linked_slots();
         test_physical_lane_probe();
+        test_physical_car_origin();
         test_spawn_and_move();
         test_zone_events();
         test_intersections();

@@ -165,7 +165,31 @@ class TrackRing {
         if (from.closed & (1u << half)) return {position, half};
         const int32_t next = position + 256;
         const auto& to = shoulders_[size_t((uint32_t(next) >> 8) & 127)];
-        return {next, to.count == 1 ? uint8_t(0) : half};
+        uint8_t target = to.count == 1 ? uint8_t(0) : half;
+        if (from.count == 1 && to.count == 2) {
+            // At merge-window reentry the continuing single road can be
+            // either physical half. The common slot always lives at half0;
+            // carrying that number forward can jump onto the other arm.
+            const uint32_t node = from.samples[0].node;
+            if (to.samples[1].node == node && to.samples[0].node != node) target = 1;
+        }
+        return {next, target};
+    }
+    std::pair<int32_t, uint8_t> cross_slice(int32_t position, uint8_t half,
+                                           bool forward, int32_t lateral_q8) const {
+        auto next = forward ? forward_slice(position, half)
+                            : std::pair<int32_t,uint8_t>{position - 256, half};
+        if (next.first == position) return next;
+        const auto& from = shoulders_[size_t((uint32_t(position) >> 8) & 127)];
+        const auto& to = shoulders_[size_t((uint32_t(next.first) >> 8) & 127)];
+        if (to.count == 1) next.second = 0;
+        else if (to.count == 2 && from.count == 1) {
+            const uint32_t node = from.samples[0].node;
+            if (to.samples[0].node == node) next.second = 0;
+            else if (to.samples[1].node == node) next.second = 1;
+            else next.second = uint8_t((lateral_q8 >> 8) >= to.samples[0].offset + to.samples[0].path.right);
+        }
+        return next;
     }
     std::optional<RouteSample> retained_sample(int32_t position, uint8_t half) const {
         const auto& s = shoulders_[size_t((uint32_t(position) >> 8) & 127)];
@@ -188,6 +212,10 @@ class TrackRing {
                 sample->other = other->path;
         }
         return sample;
+    }
+    std::optional<RouteSample> built_sample(int32_t position) const {
+        const auto& cell = shoulders_[size_t((uint32_t(position) >> 8) & 127)];
+        return render_sample(position, cell.active);
     }
     uint8_t chosen_half() const { return chosen_half_; }
     void commit_branch(uint8_t half); // 0x004540e0, shared front/back choice
@@ -283,6 +311,7 @@ class TrackRing {
     struct Shoulders {
         int32_t position = 0;
         uint8_t count = 0;
+        uint8_t active = 0; // original selected-half build order
         uint8_t closed = 0;
         int8_t countdown = 0;
         std::array<int8_t,2> bands{4,4}; // original row+1f/+20

@@ -495,27 +495,39 @@ void Race::cross_sample(Rider& r, int32_t delta) {
         if (!closed) {
             if (int32_t(to) > int32_t(from)) {
                 if (const auto* ring = nearest_ring(b.i32(0x1c))) {
-                    const auto next = ring->forward_slice(int32_t(r.sample * 256), *r.slice_half);
+                    const auto next = ring->cross_slice(int32_t(r.sample * 256), *r.slice_half, true, b.i32(0x28));
                     r.sample = size_t(uint32_t(next.first) >> 8);
                     r.slice_half = next.second;
                 } else r.sample = to >> 8;
             } else {
-                r.sample = to >> 8;
-                r.slice_half = route_of(r)[r.sample].half;
+                if (const auto* ring = nearest_ring(b.i32(0x1c))) {
+                    const auto next = ring->cross_slice(int32_t(r.sample * 256), *r.slice_half, false, b.i32(0x28));
+                    r.sample = size_t(uint32_t(next.first) >> 8);
+                    r.slice_half = next.second;
+                } else {
+                    r.sample = to >> 8;
+                    r.slice_half = route_of(r)[r.sample].half;
+                }
             }
         }
         // Entering a split: the side of half 0's right edge decides the branch (0x00439390).
-        const auto& a = (*routes_[0])[r.sample];
-        if (r.route == 0 && int32_t(to) > int32_t(from) && a.event == RoadEvent::split) {
+        auto a = (*routes_[0])[r.sample];
+        if (const auto* physical = nearest_ring(b.i32(0x1c)))
+            if (const auto next = physical->retained_sample(int32_t(r.sample * 256), 0)) a = *next;
+        if (int32_t(to) > int32_t(from) && a.event == RoadEvent::split && a.dual) {
             const int32_t half0_right = a.offset + a.path.right;
-            if ((b.i32(0x28) >> 8) >= half0_right) { r.route = 1; r.slice_half = 1; }
+            r.route = uint8_t((b.i32(0x28) >> 8) >= half0_right);
+            r.slice_half = uint8_t(r.route);
         }
         // 0x00439390 -> 0x004540e0: committing to half 0 also
         // updates the lookahead walkers, even when the route stays 0.
         // Each native human seat owns its own ring (plan 34).
         if (human(r) && size_t(r.human) < rings_.size() && rings_[size_t(r.human)]) {
-            const auto& chosen = route_of(r)[r.sample];
-            const auto& before = route_of(r)[from_sample];
+            auto chosen = route_of(r)[r.sample];
+            auto before = route_of(r)[from_sample];
+            const auto* physical = rings_[size_t(r.human)];
+            if (const auto s = physical->retained_sample(int32_t(r.sample * 256), r.slice_half.value_or(chosen.half))) chosen = *s;
+            if (const auto s = physical->retained_sample(int32_t(from_sample * 256), r.previous_slice_half.value_or(before.half))) before = *s;
             const bool forward_split = int32_t(to) > int32_t(from) && chosen.event == RoadEvent::split;
             const bool backward_merge = int32_t(to) < int32_t(from) && before.event == RoadEvent::merged;
             if ((forward_split || backward_merge) && chosen.dual) {
@@ -829,6 +841,9 @@ void Race::collide_traffic(Rider& r) {
         // Split-roadway exclusion (0x004368f0 +0x36 & 3 shared-half test).
         if(snapshot_authority_){
             if(!same_collision_road(r.route,r.sample,car.road,size_t(std::max(car.position,0)>>8)))continue;
+        }else if(ring_){
+            if (!shared_roadway(int32_t(r.sample * 256), r.slice_half.value_or(sample.half),
+                                car.slice_position < 0 ? car.position : car.slice_position, car.slice_half)) continue;
         }else if(sample.dual && r.route!=riders_[0].route){
             continue; // preserve the original offline player's-road exclusion
         }
@@ -862,7 +877,8 @@ void Race::collide_traffic(Rider& r) {
             Rider other;
             other.bike = car.motion;
             other.route = snapshot_authority_?car.road:riders_[0].route;
-            other.sample = other.previous_sample = size_t(car.position >> 8);
+            other.sample = other.previous_sample = size_t((car.slice_position < 0 ? car.position : car.slice_position) >> 8);
+            other.slice_half = other.previous_slice_half = car.slice_half;
             Bike& q = other.bike;
             if (q.i32(0xc4) != 0x10) {
                 q.i32(0xc4) = 0x10;
@@ -884,6 +900,8 @@ void Race::collide_traffic(Rider& r) {
             else
                 separate(other, 0x10, r, 4);
             car.motion = q;
+            car.slice_position = int32_t(other.sample * 256);
+            car.slice_half = other.slice_half.value_or(car.slice_half);
             car.position = q.i32(0x1c);
             car.lateral = q.i32(0x28);
             car.speed = q.i32(0xec);
@@ -974,7 +992,8 @@ void Race::collide_car_statics(size_t only) {
         Rider other;
         other.bike = car.motion;
         other.route = snapshot_authority_?car.road:riders_[0].route;
-        other.sample = other.previous_sample = size_t(car.position >> 8);
+        other.sample = other.previous_sample = size_t((car.slice_position < 0 ? car.position : car.slice_position) >> 8);
+        other.slice_half = other.previous_slice_half = car.slice_half;
         Bike& q = other.bike;
         q.i32(0x1c) = car.position;
         q.i32(0x28) = car.lateral;
@@ -988,6 +1007,8 @@ void Race::collide_car_statics(size_t only) {
         static_car_ = nullptr;
         if (!hit) continue;
         car.motion = q;
+        car.slice_position = int32_t(other.sample * 256);
+        car.slice_half = other.slice_half.value_or(car.slice_half);
         car.position = q.i32(0x1c);
         car.lateral = q.i32(0x28);
         car.speed = q.i32(0xec);
@@ -1019,6 +1040,9 @@ void Race::collide_traffic_half(Rider& owner) {
         const auto& route = *routes_[owner.crash_actor.route];
         if(snapshot_authority_){
             if(!same_collision_road(owner.crash_actor.route,owner.crash_actor.sample,car.road,size_t(std::max(car.position,0)>>8)))continue;
+        }else if(ring_){
+            if (!shared_roadway(int32_t(owner.crash_actor.sample * 256), owner.crash_actor.slice_half.value_or(0),
+                                car.slice_position < 0 ? car.position : car.slice_position, car.slice_half)) continue;
         }else if(owner.crash_actor.sample<route.size() && route[owner.crash_actor.sample].dual && owner.crash_actor.route!=riders_[0].route){
             continue; // original offline split-roadway half test
         }
@@ -1030,7 +1054,8 @@ void Race::collide_traffic_half(Rider& owner) {
         Rider other;
         other.bike = car.motion;
         other.route = snapshot_authority_?car.road:riders_[0].route;
-        other.sample = other.previous_sample = size_t(car.position >> 8);
+        other.sample = other.previous_sample = size_t((car.slice_position < 0 ? car.position : car.slice_position) >> 8);
+        other.slice_half = other.previous_slice_half = car.slice_half;
         Bike& q = other.bike;
         if (q.i32(0xc4) != 0x10) {
             q.i32(0xc4) = 0x10;
@@ -1058,6 +1083,8 @@ void Race::collide_traffic_half(Rider& owner) {
         else
             separate(other, 0x10, detached, 8);
         car.motion = q;
+        car.slice_position = int32_t(other.sample * 256);
+        car.slice_half = other.slice_half.value_or(car.slice_half);
         car.position = q.i32(0x1c);
         car.lateral = q.i32(0x28);
         car.speed = q.i32(0xec);
@@ -1230,6 +1257,14 @@ const TerrainSlice& Race::ground(const RouteSample& s) const {
         if (i < ground_.size() && ground_[i].set) return ground_[i].slice;
     }
     return terrain_source_(s);
+}
+
+bool Race::shared_roadway(int32_t first, uint8_t first_half, int32_t second, uint8_t second_half) const {
+    const auto* a = nearest_ring(first);
+    const auto* b = nearest_ring(second);
+    if (!a || !b) return true;
+    return (a->retained_roadway_mask(first, first_half).value_or(3) &
+            b->retained_roadway_mask(second, second_half).value_or(3) & 3) != 0;
 }
 
 bool Race::same_collision_road(int first,size_t a,int second,size_t b) const{
@@ -2262,7 +2297,22 @@ void Race::move(Rider& r, bool player) {
 
 Race::SubSliceView Race::sub_slice(const Rider& r, size_t sample) const {
     const auto& route = route_of(r);
-    const auto& rs = route[std::min(sample, route.size() - 1)];
+    auto rs = route[std::min(sample, route.size() - 1)];
+    if (!snapshot_authority_)
+        if (const auto* ring = nearest_ring(r.bike.i32(0x1c))) {
+            // +140/+13c are physical sub-slice pointers. A flattened route
+            // may describe a different branch (or a different common-road
+            // origin after a merge); never combine its terrain/origin with
+            // the live slot's shoulders.
+            uint8_t half = r.slice_half.value_or(rs.half);
+            const size_t slot = sample & 127;
+            if (slot == (r.previous_sample & 127) && r.previous_sample != r.sample)
+                half = r.previous_slice_half.value_or(half);
+            else if (slot == ((r.sample + 1) & 127))
+                half = ring->forward_slice(int32_t(r.sample * 256), half).second;
+            if (const auto retained = ring->retained_sample(int32_t(sample * 256), half))
+                rs = *retained;
+        }
     const auto path = slice_path(rs, sample);
     SubSliceView v;
     const TerrainSlice& t = ground(rs);
@@ -3080,7 +3130,8 @@ void Race::build_scan_list() const {
             o.car = int(i);
             const auto& own=snapshot_authority_?route_for(c.road):road;
             o.sample = &own[std::min(size_t(std::max(c.position, 0) >> 8), own.size() - 1)];
-            o.slice_position = c.position & ~255;
+            o.slice_position = c.slice_position < 0 ? c.position & ~255 : c.slice_position;
+            o.slice_half = c.slice_half;
             scan_.push_back(o);
         }
     }
@@ -3632,7 +3683,9 @@ void Race::ai_curve_target(Rider& r) {
             ai_straight_target(r);
             return;
         }
-        const auto& s = route[r.sample];
+        auto s = route[r.sample];
+        if (const auto* ring = nearest_ring(b.i32(0x1c)))
+            if (const auto physical = ring->retained_sample(int32_t(r.sample * 256), r.slice_half.value_or(s.half))) s = *physical;
         const int32_t left_edge = s.offset - s.path.left;
         const int32_t half = (s.path.right_q8 / 2) * 0x100;
         uint32_t m = mag > 0x60000 ? 0x60000 : mag;
@@ -3757,7 +3810,9 @@ bool Race::ai_overtake(Rider& r) {
     // the object; flip when that point leaves the object's slice lanes.
     int32_t side = (object_size(o.type) + object_size(4)) / 2 + 0x5000;
     if (b.i32(0x28) <= o.lateral) side = -side;
-    const RouteSample& s = *o.sample;
+    auto s = *o.sample;
+    if (const auto* ring = nearest_ring(o.position))
+        if (const auto physical = ring->retained_sample(o.slice_position, o.slice_half.value_or(s.half))) s = *physical;
     const int32_t v = o.lateral - s.offset * 0x100 + side;
     const int32_t lane = int8_t(int8_t(div_pow2(v, 8) / 0xfa) - (v < 0 ? 1 : 0));
     const int32_t right = div_pow2(s.path.right_q8, 8), left = div_pow2(s.path.left_q8, 8);
@@ -3892,7 +3947,11 @@ void Race::ai_state_follow(Rider& r) {
     if (alongside) {
         int32_t off = std::min(dist * 0x1000 + 14000, 28000);
         const auto& road = route_of(t);
-        const RouteSample& ts = road[std::min(tsample, road.size() - 1)];
+        auto ts = road[std::min(tsample, road.size() - 1)];
+        if (const auto* ring = nearest_ring(tpos)) {
+            const auto half = live_schedule_ ? t.half_mirror.slice_half : t.slice_half;
+            if (const auto physical = ring->retained_sample(int32_t(tsample * 256), half.value_or(ts.half))) ts = *physical;
+        }
         const int32_t v = off - ts.offset * 0x100 + tlat;
         if (tlat < b.i32(0x28)) {
             const int32_t lane = div_pow2(v, 8) / 0xfa - (v < 0 ? 1 : 0);

@@ -11,9 +11,8 @@
 // Live rider scheduler (plan 10 Task 6): 0x00438170(0) walks the object list
 // and 0x00437e60 runs each due node. Each function names the routine it
 // ports. Riders, pedestrians, cars and intersection nodes share the live
-// position-ordered scheduler. Remaining route limitation:
-// - the parked virtual walk follows the rider's own route at splits, where
-//   the original takes the split node's byte +0x18;
+// position-ordered scheduler. Parked riders follow the course graph's
+// default split choice (node byte+0x18), not a flattened live route.
 namespace rr {
 namespace {
 int32_t sar(int32_t x, int n) {
@@ -648,13 +647,19 @@ void Race::park(Rider& r) {
     r.virtual_section = section_start(road, r.sample);
     r.virtual_local = int32_t(r.sample - r.virtual_section) * 256;
     if (const auto* ring = nearest_ring(b.i32(0x1c)))
-        if (const auto physical = ring->slice_location(int32_t(r.sample * 256), road[r.sample].half)) {
-            const auto node = std::find_if(road.begin(), road.end(), [&](const RouteSample& s) {
-                return s.node == physical->first;
-            });
-            if (node != road.end()) {
-                r.virtual_section = section_start(road, size_t(node - road.begin()));
-                r.virtual_local = int32_t(physical->second * 256);
+        if (const auto physical = ring->slice_location(int32_t(r.sample * 256), r.slice_half.value_or(road[r.sample].half))) {
+            for (int pass = 0; pass < 2; ++pass) {
+                const int choice = r.route ^ pass;
+                const auto& candidate = *routes_[choice];
+                const auto node = std::find_if(candidate.begin(), candidate.end(), [&](const RouteSample& s) {
+                    return s.node == physical->first;
+                });
+                if (node != candidate.end()) {
+                    r.route = choice;
+                    r.virtual_section = section_start(candidate, size_t(node - candidate.begin()));
+                    r.virtual_local = int32_t(physical->second * 256);
+                    break;
+                }
             }
         }
     b.i32(0x314) =
@@ -668,7 +673,6 @@ void Race::park(Rider& r) {
 void Race::move_bike_parked(Rider& r) {
     // 0x004060b0 parked branch (+0x300 clear).
     Bike& b = r.bike;
-    const auto& road = route_of(r);
     bool section_changed = false;
     if ((b.u8(0xc0) & 0x10) == 0) {
         int32_t step = 0;
@@ -694,8 +698,8 @@ void Race::move_bike_parked(Rider& r) {
             const size_t finish = size_t(finish_q8_ >> 8);
             const int32_t local = finish_course_
                                       ? section_finish_sample(finish_course_->sections.at(
-                                                                  road[r.virtual_section].section), level_) * 256
-                                      : finish < road.size() && section_start(road, finish) == r.virtual_section
+                                                                  route_of(r)[r.virtual_section].section), level_) * 256
+                                      : finish < route_of(r).size() && section_start(route_of(r), finish) == r.virtual_section
                                             ? int32_t(finish - r.virtual_section) * 256 : 0;
             if (local != 0) {
                 if (local != 0 && r.finish_distance < 1) {
@@ -712,19 +716,41 @@ void Race::move_bike_parked(Rider& r) {
                 }
             }
         }
-        // Section walk over +0x304/+0x308 (the route's own branch at splits).
-        int32_t length = section_length(road, r.virtual_section);
+        // Section walk over +0x304/+0x308, including the graph default at splits.
+        int32_t length = section_length(route_of(r), r.virtual_section);
         while (length * 256 <= r.virtual_local) {
             section_changed = true;
-            const size_t next = r.virtual_section + size_t(length);
-            if (next >= road.size()) { // end node (link types 3/4)
+            size_t next = r.virtual_section + size_t(length);
+            if (finish_course_) {
+                //0040652c..00406590 follows graph links; split byte+18
+                //selects the default arm, independent of the parked rider.
+                const auto& node = finish_course_->nodes.at(route_of(r)[r.virtual_section].node);
+                uint32_t target = node.next;
+                const auto& link = finish_course_->nodes.at(target);
+                if (link.kind == 1) target = link.preferred ? link.previous : link.next;
+                else if (link.kind == 2) target = link.link;
+                else if (link.kind >= 3) target = 0;
+                next = route_of(r).size();
+                if (target) for (int pass = 0; pass < 2; ++pass) {
+                    const int choice = r.route ^ pass;
+                    const auto& candidate = *routes_[choice];
+                    const auto found = std::find_if(candidate.begin(), candidate.end(),
+                        [&](const RouteSample& s) { return s.node == target; });
+                    if (found != candidate.end()) {
+                        r.route = choice;
+                        next = size_t(found - candidate.begin());
+                        break;
+                    }
+                }
+            }
+            if (next >= route_of(r).size()) { // end node (link types 3/4)
                 r.virtual_local = (length - 1) * 256;
                 b.i32(0x314) = 0;
                 break;
             }
             r.virtual_local -= length * 256;
             r.virtual_section = next;
-            length = section_length(road, r.virtual_section);
+            length = section_length(route_of(r), r.virtual_section);
         }
         if (section_changed && finish_q8_ != 0) r.finish_distance = remaining_finish_distance(r, b.i32(0x1c)); // 0x00407410
     }
@@ -733,11 +759,11 @@ void Race::move_bike_parked(Rider& r) {
     // reaches the rider wakes it (one ring: the original test).
     for (const TrackRing* w : rings_) {
         if (!w) continue;
-        const uint32_t node = road[r.virtual_section].node;
+        const uint32_t node = route_of(r)[r.virtual_section].node;
         const auto refs = w->tracker_window(node);
         const bool has0 = refs[0].has_value(), has1 = refs[1].has_value();
         if (!has0 && !has1) continue;
-        const int32_t length = section_length(road, r.virtual_section);
+        const int32_t length = section_length(route_of(r), r.virtual_section);
         const int32_t lo = has0 ? refs[0]->local : 0;
         const int32_t hi = has1 ? refs[1]->local : length * 256 - 1;
         const int32_t v = r.virtual_local;
@@ -769,9 +795,16 @@ void Race::wake(Rider& r, size_t sample) {
     b.i32(0x1c) = pos;
     b.i32(0x20) = 0;
     b.i32(0x24) = 0;
-    b.i32(0x28) = road[sample].offset * 256 + road_base_; // sub-slice +0xcc
+    auto physical = road[sample];
+    if (const auto* ring = nearest_ring(pos)) {
+        const uint32_t node = road[r.virtual_section].node;
+        for (uint8_t half : {uint8_t(0), uint8_t(1)})
+            if (const auto at = ring->render_sample(int32_t(sample * 256), half))
+                if (at->node == node) { physical = *at; break; }
+    }
+    b.i32(0x28) = physical.offset * 256 + road_base_; // sub-slice +0xcc
     r.sample = r.previous_sample = sample;
-    r.slice_half = r.previous_slice_half = route_of(r)[sample].half;
+    r.slice_half = r.previous_slice_half = physical.half;
     b.i32(0x134) = b.i32(0x138) = pos;
     r.bike_slice_present = true;
     r.virtual_section = section_start(road, sample);

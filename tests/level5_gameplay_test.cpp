@@ -341,6 +341,17 @@ void cliff(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high,bo
 int main(int argc,char** argv) {
     try {
         rr::Assets assets(rr::test::assets_root());const auto exe=assets.read("ROADRASH.EXE");
+        if(argc>1 && std::string(argv[1])=="--branch-map") {
+            auto game=make_game(assets,exe,false);
+            for(int route=0;route<2;++route) {
+                const auto& road=game->race().route_for(route);
+                for(size_t i=0;i<road.size();++i)
+                    if(road[i].event==rr::RoadEvent::split || road[i].event==rr::RoadEvent::merged)
+                        std::cout << "route=" << route << " sample=" << i << " event=" << int(road[i].event)
+                                  << " node=" << road[i].node << " offset=" << road[i].offset << '\n';
+            }
+            return 0;
+        }
         if(argc>1 && std::string(argv[1])=="--cliff-sections") {
             auto game=make_game(assets,exe,false);const auto& route=game->race().route();
             for(int side=0;side<2;++side) {

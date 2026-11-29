@@ -680,6 +680,7 @@ class Race {
         std::array<int32_t, 2> base{}, top{}, height{};
     };
     SubSliceView sub_slice(const Rider&, size_t sample) const;
+    bool shared_roadway(int32_t, uint8_t, int32_t, uint8_t) const;
     void walls(Rider&, const Bike* owner = nullptr);
     void crash(Rider&);
     void step_crash(Rider&, bool player, uint32_t controls);

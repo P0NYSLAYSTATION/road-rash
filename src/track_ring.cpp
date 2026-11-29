@@ -518,7 +518,12 @@ int TrackRing::step_section(SectionWalker& w, int32_t delta) {
     w.borr.step(delta);                    // 0x00451e20
     w.sides.step(course_->sections.at(node_of(*course_, w.node).link).side_intervals, delta);
     step_families(w, delta);               //00452580 ->00452310
-    if (w.terrain) w.terrain->step(delta); // 0x004516e0
+    if (w.terrain) {
+        // A walker can come from a ring snapshot or a cached merge window.
+        // Its copied callback must draw from this ring's current call.
+        w.terrain->set_random_source(forward_);
+        w.terrain->step(delta); // 0x004516e0
+    }
     // 0x00452230: skip records before the walker's sample.
     w.dzhr.position += delta;
     const auto& records = events_.at(w.dzhr.node)->records;
@@ -559,6 +564,7 @@ void TrackRing::build_slice(Walker& w, int32_t ring_q8, const ActorSink& sink) {
     stored.countdown = int8_t(w.countdown);
     stored.bands = {4,4};
     stored.count = w.dual ? 2 : 1;
+    stored.active = w.dual ? w.active : uint8_t(0);
     auto& previous = shoulders_[size_t(((uint32_t(ring_q8) >> 8) - 1) & 127)];
     //00454c80: collapsing a committed split leaves the discarded half's
     //last forward link pointing to itself; it does not enter the chosen road.
@@ -740,6 +746,7 @@ void TrackRing::setup(int32_t camera, const Random& random, const ActorSink& sin
     closed_ends_ = std::make_shared<ClosedEnds>();
     windows_ = std::make_shared<WindowCache>();
     random_ = &random;
+    forward_ = [this] { return (*random_)(); };
     std::vector<uint32_t> visited;
     jitter_events(course_->root, visited, random);
     family_enabled_ = true;
@@ -771,6 +778,7 @@ void TrackRing::setup(int32_t camera, const Random& random, const ActorSink& sin
 void TrackRing::advance(int32_t delta, const Random& random, const ActorSink& sink) {
     if (delta == 0) return;
     random_ = &random;
+    forward_ = [this] { return (*random_)(); };
     const int32_t old_back = back_;
     back_ += delta;
     front_ += delta;

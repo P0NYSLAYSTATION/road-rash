@@ -135,12 +135,12 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
         } else
             include(rd.bike, rd.route, rd.ride_animation, false);
     }
-    if (instance.traffic && road == near.own)
+    if (instance.traffic)
         for (size_t i = 0; i < instance.traffic->cars().size(); ++i) {
             const auto& car = instance.traffic->cars()[i];
             const auto* pose=view_ready?blend_pose(uint32_t(2000+i)):nullptr;
             const auto pos = pose?pose->position_q8:uint32_t(car.position);
-            if (car.active && within_lateral(pose?pose->lateral_q8:car.lateral) && (pos >> 8) == near.sample && ((pos & 255) >= 128) == back) {
+            if (car.active && (near.count != 2 || car.slice_half == road) && within_lateral(pose?pose->lateral_q8:car.lateral) && (pos >> 8) == near.sample && ((pos & 255) >= 128) == back) {
                 if (view_ready) {
                     if (const auto* pose = blend_pose(uint32_t(2000 + i)))
                         visible.push_back({int32_t(pose->position_q8), i, true});
@@ -215,8 +215,10 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
                     use_blend = true;
                 }
             }
+            auto sample = render_route().at(near.sample);
+            if (near.count == 2) sample = route_half(sample, uint8_t(road));
             if (auto node = traffic_car_node(instance.traffic->library().vehicles().at(car.vehicle), car,
-                                             near, far, road, render_route().at(near.sample), blend_camera(),
+                                             near, far, road, sample, blend_camera(),
                                              depth, int32_t(blend_camera_position()), ceiling,
                                              logical_width(), bpos, blat, use_blend))
                 output.push_back(*node);

@@ -62,7 +62,45 @@ static rr::PhysicsTables tables() {
     return t;
 }
 
-int main() {
+static int physical_wall_origin(const rr::PhysicsTables& t, const rr::BikeSpec& spec) {
+    int failures = 0;
+    auto check = [&](bool value, const char* message) {
+        if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
+    };
+    // A live branch can have a different origin from either flattened route.
+    // Wall response must read the actor's retained physical sub-slice, just
+    // as edge/surface checks do; a stale origin must not teleport the rider.
+    for (int origin : {-10000, 10000}) {
+        rr::Course course;
+        course.root = 20;
+        rr::CourseSection section;
+        section.samples.resize(400, rr::PathSample{0, 0, 500, 500, 512, 512});
+        course.sections.push_back(section);
+        course.nodes.emplace(20, rr::CourseNode{20, 0, 40, 160, 0, 400});
+        course.nodes.emplace(40, rr::CourseNode{40, 4});
+        course.nodes.emplace(160, rr::CourseNode{160, 3});
+        auto stale = rr::make_route(course, false);
+        for (auto& s : stale) s.offset = origin;
+        auto physical = rr::make_route(course, false);
+        auto test = std::make_unique<rr::Race>(stale, physical, t, spec, 90,
+                                              std::vector<rr::Opponent>{}, 4);
+        rr::TerrainSlice tunnel;
+        tunnel.type = 3;
+        test->set_terrain_source([&](const rr::RouteSample&) -> const rr::TerrainSlice& { return tunnel; });
+        auto& rider = test->riders()[0];
+        rider.bike.i32(0x28) = rider.half_mirror.lateral = 0;
+        auto ring = std::make_unique<rr::TrackRing>(course, 4);
+        test->set_track_ring(ring.get());
+        test->set_live_schedule(true);
+        for (int tick = 0; tick < 8; ++tick) test->step(rr::control_accelerate);
+        check(std::abs(int32_t(rider.bike.i32(0x28))) < 100 * 256,
+              "physical branch wall origin cannot teleport a centred level-5 rider");
+    }
+
+    return failures;
+}
+
+static int run_tests() {
     int failures = 0;
     auto check = [&](bool v, const char* what) {
         if (!v) {
@@ -144,6 +182,37 @@ int main() {
                   ring->diagnostic_state().front.node == 60,
               "player staying on half zero commits the lookahead ring to that branch");
 
+        auto second_choice = std::make_unique<rr::Race>(rr::make_route(course, false), rr::make_route(course, true),
+            t, spec, 90, std::vector<rr::Opponent>{}, 4);
+        auto second_ring = std::make_unique<rr::TrackRing>(course, 4);
+        second_choice->set_track_ring(second_ring.get());
+        second_choice->set_live_schedule(true);
+        auto& choosing = second_choice->riders()[0];
+        choosing.route = 1; choosing.slice_half = 0;
+        choosing.sample = choosing.previous_sample = 59;
+        choosing.bike.i32(0x1c) = choosing.bike.i32(0x138) = 60 * 256 - 1;
+        choosing.bike.i32(0x28) = 600 * 256;
+        choosing.bike.i32(0xec) = 12000;
+        second_choice->step(rr::control_accelerate);
+        check(choosing.sample >= 60 && choosing.slice_half == uint8_t(1),
+              "an earlier right-route choice cannot suppress the next physical split choice");
+
+        // Offscreen riders follow the graph's default split choice, regardless
+        // of the branch they used while live. They must not wake on an arm
+        // inherited from an earlier route choice.
+        auto parked = std::make_unique<rr::Race>(rr::make_route(course, false), rr::make_route(course, true),
+            t, spec, 90, std::vector<rr::Opponent>{{spec, 90, 60, 60, 0, 1}}, 4);
+        parked->set_finish_course(&course);
+        parked->set_live_schedule(true);
+        parked->riders()[0].frozen = parked->riders()[0].half_frozen = true;
+        auto& offscreen = parked->riders()[1];
+        offscreen.route = 1; offscreen.live = false; offscreen.parked = true;
+        offscreen.virtual_section = 0; offscreen.virtual_local = 60 * 256 - 1;
+        offscreen.bike.i32(0x314) = 256;
+        parked->step(0);
+        check(parked->route_of(offscreen)[offscreen.virtual_section].node == 60,
+              "parked level-5 rider follows the split default instead of its previous route");
+
         rr::AnimationFrame billboard;
         crossing.set_static_frames([&](uint32_t, uint32_t, uint8_t, bool) { return &billboard; });
         rr::RingStatics secondary;
@@ -163,6 +232,8 @@ int main() {
                   crossing.static_slice_state(0, 365, uint8_t(0)).billboards == 0,
               "common rebuild preserves cached secondary billboard beyond the logical merge");
     }
+
+    failures += physical_wall_origin(t, spec);
 
     uint32_t last = race.position();
     bool monotonic = true;
@@ -1443,4 +1514,9 @@ int main() {
     }
     std::cout << failures << " failures\n";
     return failures ? 1 : 0;
+}
+
+int main() {
+    try { return run_tests(); }
+    catch (const std::exception& e) { std::cerr << "race-test: " << e.what() << '\n'; return 1; }
 }

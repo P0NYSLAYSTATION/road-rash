@@ -89,7 +89,7 @@ void capture_view(ViewState& v, const Race& race, const TrafficSystem* traffic, 
             p.id = uint32_t(2000 + i);
             p.position_q8 = uint32_t(cars[i].position);
             p.lateral_q8 = cars[i].lateral;
-            p.route = 0;
+            p.route = cars[i].slice_half;
             p.visible = true;
             v.actors.push_back(p);
         }

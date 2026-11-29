@@ -1,5 +1,29 @@
 # Current status and evidence
 
+## November 29, 2026 - physical split-road actor continuity
+
+Fixed retained-road identity for level-5 Pacific Highway (CANYN) splits/merges.
+Wall collision geometry, repeated branch choices, merge half reassignment,
+parked-opponent default graph traversal/wake-up, opponent steering targets,
+traffic movement/spawn lanes/intersections, shared-road collision masks and
+traffic drawing now use actual physical slices rather than stale flattened
+route coordinates. Copied terrain walkers rebind their RNG callback to their
+own advancing ring. Snapshot schema6 preserves the new traffic pointer and
+slice build order; multiplayer peers need the same version.
+
+Final offline checks:7/7 passed, no skips. Existing level-5 isolated recording:
+23218 ticks including RNG identical,0 ignored golden fields,22 native scene
+windows/178 placements/6478 nodes match.278 nondeterministic audio-RPM notes
+are separate from simulation. Existing active full-field prefix:13110 ticks
+identical; it ended in arrest before split1402. These are complementary scopes,
+not full-field split acceptance or a full-race parity claim.
+
+No new captures after the owner's November29 restriction; no installer execution.
+The exact three live incidents and active full-field comparison through both
+splits still require targeted captures. The upright pedestrian report remains
+unresolved by this change. Evidence and original addresses:
+docs/agent-handoffs/pch-level5-teleports-20261125.md.
+
 ## November 21, 2026 - natural unguarded cliff rendering verified
 
 The CANYN level-5 mounted-bike case now matches the working E:/RR original.

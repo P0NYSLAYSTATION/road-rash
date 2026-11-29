@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 namespace rr {
 struct TerrainWallRecord {
@@ -59,6 +60,7 @@ class TerrainIterator {
     TerrainIterator(const TerrainDefinition& definition, int32_t position_q8,
                     std::function<uint32_t()> random);
     void step(int32_t delta_q8);
+    void set_random_source(std::function<uint32_t()> source) { random_ = std::move(source); }
     TerrainSlice slice(int32_t left_edge, int32_t right_edge) const;
     TerrainIteratorState diagnostic_state() const;
 

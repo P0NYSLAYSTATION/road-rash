@@ -66,6 +66,8 @@ int traffic_lane_count(int32_t lanes_q8);
 // (0x004387a0 template copies and 0x0044df60 writes).
 struct TrafficCar {
     int road = 0;
+    int32_t slice_position = -1; // retained physical +140 pointer, independent of +1c
+    uint8_t slice_half = 0;
     uint8_t kind = 0;       // +0x1cc
     uint8_t vehicle = 0;    // +0x1fc
     int8_t lane = 0;        // +0x1e8
@@ -249,7 +251,7 @@ class TrafficSystem {
     }
     //0043adc0 calls the same wall response as bikes, after swept motion
     //and before the car's window-removal/scheduling checks.
-    void set_wall_response(std::function<void(Bike&, size_t, size_t)> response) {
+    void set_wall_response(std::function<void(Bike&, size_t, size_t, uint8_t, uint8_t)> response) {
         wall_response_ = std::move(response);
     }
     void set_road_motion(std::function<std::optional<std::pair<int32_t, int32_t>>(int32_t)> source) {
@@ -284,6 +286,7 @@ class TrafficSystem {
   private:
     void build_slices(const std::vector<RouteSample>& route, int32_t front_q8, int32_t distance_moved,
                       uint32_t tick);
+    RouteSample physical_sample(const std::vector<RouteSample>&, int32_t sample, uint8_t half) const;
     void step_timers(const std::vector<RouteSample>& route, int32_t front_q8, int32_t back_q8,
                      int32_t distance_moved, const std::function<uint32_t()>& random);
     bool place(uint8_t kind, int8_t lane, const RouteSample& at, int32_t spawn_q8,
@@ -334,7 +337,7 @@ class TrafficSystem {
     std::vector<TrafficObstacle> obstacles_;
     std::function<int(const RouteSample&)> terrain_type_;
     SignalGround signal_ground_;
-    std::function<void(Bike&, size_t, size_t)> wall_response_;
+    std::function<void(Bike&, size_t, size_t, uint8_t, uint8_t)> wall_response_;
     std::function<std::optional<std::pair<int32_t, int32_t>>(int32_t)> road_motion_;
     std::function<const TrackRing*(int32_t)> ring_source_;
     std::array<std::array<int32_t, 6>, 4> kind_templates_{};

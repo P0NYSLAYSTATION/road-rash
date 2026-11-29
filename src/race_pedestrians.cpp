@@ -53,7 +53,17 @@ int32_t Race::allocation_ground_at(const std::vector<RouteSample>& route,const R
                                                 0, int64_t(route.size() - 1)));
     }
     auto next = route[next_sample];
-    if (next.dual && next.event == RoadEvent::split) next = route_half(next, 1);
+    if (ring) {
+        const auto link = ring->forward_slice(int32_t(sample * 256), current.half);
+        if (const auto physical = ring->retained_sample(link.first, link.second)) {
+            next = *physical;
+            next_sample = size_t(link.first >> 8);
+        }
+    }
+    if (next.dual && next.event == RoadEvent::split) {
+        if (ring) next = ring->retained_sample(int32_t((sample + 1) * 256), 1).value_or(route_half(next, 1));
+        else next = route_half(next, 1);
+    }
     return terrain_height(terrain, path, ground(next), slice_path(next, next_sample), lateral, fraction,
                           next.offset - current.offset, current.offset);
 }
@@ -855,6 +865,8 @@ void Race::collide_pedestrians() {
         for (auto& car : traffic_->cars_mut()) {
             if (!car.active || !car.collides) continue;
             if(snapshot_authority_&&!same_collision_road(p.body.route,p.body.sample,car.road,size_t(std::max(car.position,0)>>8)))continue;
+            if (!snapshot_authority_ && !shared_roadway(int32_t(p.body.sample * 256), p.body.slice_half.value_or(0),
+                    car.slice_position < 0 ? car.position : car.slice_position, car.slice_half)) continue;
             const int32_t car_half_width = TrafficSystem::car_half_width(car);
             if (std::abs(car.position - q.i32(0x1c)) > car_half_length + q.i32(0x178)) continue;
             if (std::abs(car.lateral - q.i32(0x28)) > car_half_width + q.i32(0x174)) continue;
@@ -935,13 +947,15 @@ void Race::attach_terrain_type() {
             const size_t sample = size_t(std::clamp(position >> 8, 0, int32_t(route.size()) - 1));
             return ring->retained_motion(position, route[sample].half);
         });
-        traffic_->set_wall_response([this](Bike& body, size_t current, size_t previous) {
+        traffic_->set_wall_response([this](Bike& body, size_t current, size_t previous, uint8_t half, uint8_t previous_half) {
             Rider actor;
             actor.bike = body;
             actor.route = riders_[0].route;
             actor.sample = current;
             actor.previous_sample = previous;
             actor.wall_previous_sample = previous;
+            actor.slice_half = half;
+            actor.previous_slice_half = previous_half;
             if (std::getenv("RR_SIM_TRACE_TICK") && ticks_ == std::atoi(std::getenv("RR_SIM_TRACE_TICK"))) {
                 const auto s = sub_slice(actor, current);
                 std::fprintf(stderr, "car-wall tick %d pos %d lat %d samples %zu/%zu type %u flags %u edges %d/%d shoulders %d/%d halfwidth %d\n",

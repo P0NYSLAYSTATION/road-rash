@@ -153,7 +153,7 @@ void split_shoulders() {
             p.right_q8 = section == 1 ? 0 : 512;
             p.rise = section == 1 ? 1 : 3;
         }
-    rr::TrackRing ring(course, 0);
+    rr::TrackRing ring(course, 4);
     const rr::TrackRing::Random random = [] { return 0u; };
     ring.setup(230 * 256, random, {}); // builds the split at300 within its128 slots
     const auto initial_trackers = ring.tracker_window(course.root);
@@ -166,6 +166,9 @@ void split_shoulders() {
           "the split's touching road edges have zero inner shoulders, not overlapping224-unit widths");
     check(ring.retained_roadway_mask(300 * 256, 0) == 1 && ring.retained_roadway_mask(300 * 256, 1) == 2,
           "physical split masks separate the two roadways");
+    const auto built = ring.built_sample(300 * 256);
+    check(built && built->half == 1 && built->node == 80,
+          "split zone processing retains the selected half's original build order");
     const rr::TrackRing saved = ring;
     ring.commit_branch(0);
     for (int i = 0; i < 128; ++i) ring.advance(256, random, {});
@@ -188,6 +191,22 @@ void split_shoulders() {
           "common half0 admits either branch while unused half1 retains its old mask");
     check(saved.retained_roadway_mask(300 * 256, 0) == 1 && saved.retained_roadway_mask(300 * 256, 1) == 2,
           "ring snapshots preserve the pre-collapse physical masks");
+    auto right_branch = std::make_unique<rr::TrackRing>(saved);
+    right_branch->commit_branch(1);
+    // The retained road becomes common half0 after the split window, then
+    // reappears as half1 at its merge. Follow the same graph road across it.
+    for (int i = 0; i < 350; ++i) right_branch->advance(256, random, {});
+    const auto before_merge = right_branch->render_sample(618 * 256, 0);
+    const auto entering_merge = right_branch->render_sample(619 * 256, 1);
+    check(before_merge && entering_merge && before_merge->node == entering_merge->node,
+          "merge reentry fixture retains the right branch graph road");
+    check(right_branch->forward_slice(618 * 256, 0) == std::pair<int32_t,uint8_t>{619 * 256, 1},
+          "a common physical half0 must follow its own road into merge half1");
+    for (int i = 0; i < 60; ++i) right_branch->advance(256, random, {});
+    const auto merge_left = right_branch->retained_sample(699 * 256, 0);
+    check(merge_left && right_branch->cross_slice(700 * 256, 0, false,
+            (merge_left->offset + merge_left->path.right + 1) * 256) == std::pair<int32_t,uint8_t>{699 * 256, 1},
+          "backward common-to-merge crossing chooses the physical half by lateral");
     const auto expired = ring.tracker_window(80);
     check(!expired[0] && !expired[1], "trailing self-link cleanup removes both discarded-node wake references");
     check(saved.tracker_window(course.root)[0]->position == initial_trackers[0]->position,

@@ -171,7 +171,7 @@ size_t TrafficSystem::next_free(size_t first, size_t last) const {
     return choice;
 }
 
-bool TrafficSystem::place(uint8_t kind, int8_t lane, const RouteSample& at, int32_t spawn_q8,
+bool TrafficSystem::place(uint8_t kind, int8_t lane, const RouteSample& requested, int32_t spawn_q8,
                           const std::function<uint32_t()>& random) {
     if (net_) {
         // 0x0044df60 networked gates, before its _rand(): no odd kinds, and
@@ -184,6 +184,10 @@ bool TrafficSystem::place(uint8_t kind, int8_t lane, const RouteSample& at, int3
             if (w.behind && !(w.me_q8 <= at_q8)) return false;
         }
     }
+    auto at = requested;
+    if (ring_source_)
+        if (const auto* ring = ring_source_(spawn_q8))
+            if (const auto physical = ring->render_sample(spawn_q8, requested.half)) at = *physical;
     const int vehicle = library_->choose(kind, random()); // _rand() in 0x0044df60
     if (vehicle < 0) return false;
     // Plan 34 C3: with several windows each places into its own 16 slots.
@@ -206,6 +210,8 @@ bool TrafficSystem::place(uint8_t kind, int8_t lane, const RouteSample& at, int3
         // 0x004387a0 -> 0x00438930: +0x1c = the spawn slice's sample * 0x100
         // plus the fraction 0 kinds 0/2 pass.
         car.position = spawn_q8 & ~0xff;
+        car.slice_position = car.position;
+        car.slice_half = at.half;
         car.kind = kind;
         car.vehicle = uint8_t(vehicle);
         car.lane = lane;
@@ -324,8 +330,15 @@ TrafficSystem::LaneProbe TrafficSystem::lane_probe(const TrafficCar& car,
     auto raw = [&](int32_t index) {
         const int32_t slot = ring_slot_sample(index, front_q8, size);
         PathSample value = route[size_t(slot)].path;
+        auto physical = std::pair<int32_t,uint8_t>{index * 256, route[size_t(slot)].half};
+        if (ring && car.slice_position >= 0) {
+            physical = {car.slice_position, car.slice_half};
+            for (int32_t n = sample; n != index; n += index > sample ? 1 : -1)
+                physical = ring->cross_slice(physical.first, physical.second, index > sample, car.lateral);
+            if (const auto retained = ring->retained_sample(physical.first, physical.second)) value = retained->path;
+        }
         if (ring)
-            if (const auto lanes = ring->slice_lanes(index * 256, route[size_t(slot)].half)) {
+            if (const auto lanes = ring->slice_lanes(physical.first, physical.second)) {
                 value.right_q8 = (*lanes)[0];
                 value.left_q8 = (*lanes)[1];
             }
@@ -376,7 +389,11 @@ std::pair<int32_t, int32_t> TrafficSystem::plan_speed(TrafficCar& car, const std
     bool following = false, hurry = false;                    // bVar3, bVar4
     const size_t sample =
         size_t(std::clamp(car.position, int32_t(0), int32_t((route.size() - 1) * 256)) >> 8);
-    const RouteSample& at = route[sample];
+    auto at = route[sample];
+    if (ring_source_)
+        if (const auto* ring = ring_source_(car.position))
+            if (const auto physical = ring->retained_sample(car.slice_position < 0 ? car.position : car.slice_position,
+                                                           car.slice_half)) at = *physical;
     // Signal latch (kinds 0/2): the nearest signal of type 0x00468f00[kind]
     // (index 0 for kind 0, 2 for kind 2) ahead in the driving direction
     // within (iVar15 + 0x80) * 16.
@@ -638,7 +655,16 @@ void TrafficSystem::move(TrafficCar& car, const std::vector<RouteSample>& route,
     // back 429, takes sample 555's surface class 3, accel -14 not -11).
     const bool in_window = car.position >= back_q8 && car.position < front_q8;
     const size_t slot = size_t(ring_slot_sample(int32_t(sample), front_q8, int32_t(route.size())));
-    const RouteSample& at = route.at(slot);
+    const TrackRing* ring = ring_source_ ? ring_source_(car.position) : nullptr;
+    if (car.slice_position < 0) {
+        car.slice_position = car.position & ~255;
+        car.slice_half = route.at(slot).half;
+    }
+    const int32_t previous_slice = car.slice_position;
+    const uint8_t previous_half = car.slice_half;
+    auto at = route.at(slot);
+    if (ring)
+        if (const auto physical = ring->retained_sample(car.slice_position, car.slice_half)) at = *physical;
     bool think = true;
     if (car.kind & 1) {
         // 0x0044dc10: inside the ring window a crossing car needs an
@@ -711,8 +737,17 @@ void TrafficSystem::move(TrafficCar& car, const std::vector<RouteSample>& route,
                 route[size_t(ring_slot_sample(from >> 8, front_q8, int32_t(route.size())))].path;
             const auto& after =
                 route[size_t(ring_slot_sample(to >> 8, front_q8, int32_t(route.size())))].path;
-            const auto before_motion = road_motion_ ? road_motion_(from) : std::nullopt;
-            const auto after_motion = road_motion_ ? road_motion_(to) : std::nullopt;
+            auto before_motion = road_motion_ ? road_motion_(from) : std::nullopt;
+            auto after_motion = road_motion_ ? road_motion_(to) : std::nullopt;
+            if (ring) {
+                before_motion = ring->retained_motion(car.slice_position, car.slice_half);
+                if (((from ^ to) & ~255) != 0) {
+                    const auto next = ring->cross_slice(car.slice_position, car.slice_half, to > from, body.i32(0x28));
+                    car.slice_position = next.first;
+                    car.slice_half = next.second;
+                }
+                after_motion = ring->retained_motion(car.slice_position, car.slice_half);
+            } else car.slice_position = to & ~255;
             body.i32(0x134) = from;
             body.i32(0x1c) = body.i32(0x138) = to;
             accumulate_road_motion(body, physics_, uint32_t(from), uint32_t(to),
@@ -741,19 +776,30 @@ void TrafficSystem::move(TrafficCar& car, const std::vector<RouteSample>& route,
     if (wall_response_) {
         const size_t current = size_t(ring_slot_sample(int32_t(body.i32(0x1c)) >> 8,
                                                       front_q8, int32_t(route.size())));
-        wall_response_(body, current, slot);
+        wall_response_(body, ring ? size_t(car.slice_position >> 8) : current,
+                       ring ? size_t(previous_slice >> 8) : slot, car.slice_half, previous_half);
     }
     car.speed = body.i32(0xec);
     car.position = body.i32(0x1c);
     car.lateral = body.i32(0x28);
     const bool outside = windows_.size() < 2 ? (car.position >= front_q8 || car.position < back_q8)
                                              : !inside_any_window(car.position, front_q8, car.road);
+    if (ring && car.slice_position != (car.position & ~255) && ring->forward_closed(car.slice_position, car.slice_half))
+        car.pending_remove = true;
     if (outside || car.lateral < -0xc8000 || car.lateral > 0xc8000) car.pending_remove = true;
     if (car.kind & 1) return;
     // 0x0044efa0 is a contact callback, not a movement/proximity RNG tap.
     (void)player_q8;
     (void)player_lateral;
     (void)random;
+}
+
+RouteSample TrafficSystem::physical_sample(const std::vector<RouteSample>& route, int32_t sample, uint8_t half) const {
+    auto result = route_half(route.at(size_t(sample)), half);
+    if (ring_source_)
+        if (const auto* ring = ring_source_(sample * 256))
+            if (const auto physical = ring->render_sample(sample * 256, half)) result = *physical;
+    return result;
 }
 
 void TrafficSystem::build_slice(const std::vector<RouteSample>& route, int32_t sample, int32_t back_q8,
@@ -763,7 +809,10 @@ void TrafficSystem::build_slice(const std::vector<RouteSample>& route, int32_t s
     // 0x0041eca0 (types 1..3), then the density 0x0044dd00.
     if (sample < 0 || size_t(sample) >= route.size()) return;
     if (windows_.size() > 1 && slice_owned_elsewhere(sample)) return; // plan 34: first window owns it
-    const auto& at = route[size_t(sample)];
+    auto at = route[size_t(sample)];
+    if (ring_source_)
+        if (const auto* ring = ring_source_(sample * 256))
+            if (const auto built = ring->built_sample(sample * 256)) at = *built;
     auto zone = [&](const PathSample& path, uint8_t half) {
         if (!path.zone_end) return;
         if (path.event_type >= 1 && path.event_type <= 3)
@@ -793,7 +842,15 @@ int TrafficSystem::place_signal(const std::vector<RouteSample>& route, int contr
         return side ? (2 * r.offset + 2 * r.path.right + r.path.shoulder_right) / 2
                     : (2 * r.offset - 2 * r.path.left - r.path.shoulder_left) / 2;
     };
-    const int32_t here = middle(route_half(route[s], half)), next = middle(route_half(route[n], half));
+    const auto here_sample = physical_sample(route, int32_t(s), half);
+    auto next_sample = physical_sample(route, int32_t(n), half);
+    if (ring_source_)
+        if (const auto* ring = ring_source_(int32_t(s * 256))) {
+            const auto link = ring->cross_slice(int32_t(s * 256), here_sample.half, true,
+                                                side ? INT32_MAX : INT32_MIN);
+            if (const auto physical = ring->retained_sample(link.first, link.second)) next_sample = *physical;
+        }
+    const int32_t here = middle(here_sample), next = middle(next_sample);
     auto& g = signals_[size_t(si)];
     g = IntersectionSignal{};
     g.active = true;
@@ -820,10 +877,11 @@ void TrafficSystem::place_intersection(const std::vector<RouteSample>& route, in
     const int variant = path.event_type;
     const int32_t span = path.event_end - path.event_start;
     const int32_t start = std::max<int32_t>(0, s - span), last = std::max<int32_t>(0, s - 1);
-    const auto first = route_half(route[size_t(start)], half);
-    const auto before = route_half(route[size_t(last)], half);
-    const bool split_hills = route[size_t(s)].dual && terrain_type_ &&
-                             terrain_type_(route_half(route[size_t(s)], half)) == 4; // bVar1
+    const auto first = physical_sample(route, start, half);
+    const auto before = physical_sample(route, last, half);
+    const auto endpoint = physical_sample(route, s, half);
+    const bool split_hills = endpoint.dual && terrain_type_ &&
+                             terrain_type_(endpoint) == 4; // bVar1
     const bool quiet = path.event_parameters[2] == 0;                                // bVar13
     const int rear = int8_t(span - 2);                                               // cVar2
     const int across =
@@ -978,7 +1036,10 @@ void TrafficSystem::place_crossing(const IntersectionController& c, int signal, 
     if (net_) return; // 0x0044df60: odd kinds never spawn in a networked race
     const int32_t s =
         std::clamp((lane + 1) * 0x100 + c.start_q8, int32_t(0), int32_t((route.size() - 1) * 256)) >> 8;
-    const auto at = route_half(route[size_t(s)], c.half);
+    auto at = route_half(route[size_t(s)], c.half);
+    if (ring_source_)
+        if (const auto* ring = ring_source_(s * 256))
+            if (const auto physical = ring->render_sample(s * 256, c.half)) at = *physical;
     const int vehicle = library_->choose(uint8_t(kind), random());
     if (vehicle < 0) return;
     for (size_t slot = next_free(0, cars_.size()); slot < cars_.size(); ++slot) {
@@ -994,6 +1055,8 @@ void TrafficSystem::place_crossing(const IntersectionController& c, int signal, 
         car.last_tick = int32_t(tick_) - car.interval;
         car.lateral = (kind == 3 ? 0x78000 : -0x78000) + at.offset;
         car.position = s * 256 + 0x80;
+        car.slice_position = s * 256;
+        car.slice_half = at.half;
         car.kind = uint8_t(kind);
         car.vehicle = uint8_t(vehicle);
         car.lane = int8_t(lane);
@@ -1260,9 +1323,11 @@ void TrafficSystem::step_seat_windows(const std::vector<RouteSample>& route,
 // draws and resets identical to the in-step path above.
 void TrafficSystem::step_timers(const std::vector<RouteSample>& route, int32_t front_q8, int32_t back_q8,
                                 int32_t distance_moved, const std::function<uint32_t()>& random) {
-    const auto sample_at = [&](int32_t q8) -> const RouteSample& {
-        const size_t index = size_t(std::clamp(q8, int32_t(0), int32_t((route.size() - 1) * 256)) >> 8);
-        return route.at(index);
+    const auto sample_at = [&](int32_t q8) -> RouteSample {
+        const int32_t index = std::clamp(q8, int32_t(0), int32_t((route.size() - 1) * 256)) >> 8;
+        //0044ddc5/0044de57/0044dee9 dereference row+0c. The
+        //builder454d10 maps that pointer to physical half0 (+30).
+        return physical_sample(route, index, 0);
     };
     // Oncoming timer 0x004b7e90: decays by rate/256 + distance even when the
     // rider stops; spawns kind 2 one sample behind the front cursor with a

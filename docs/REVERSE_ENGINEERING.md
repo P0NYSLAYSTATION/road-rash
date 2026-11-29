@@ -1,5 +1,40 @@
 # Binary evidence and next work
 
+## November 29, 2026 - physical branch identity for riders and traffic
+
+Working E:/RR/ROADRASH.EXE, SHA256
+b845fc4053f2387c863d3fd71d4b1457cefc2eab900d9562511d8d403b6f7563.
+Pacific Highway is CANYN (original course5), displayed level5/internal4.
+Its first branches differ by20 samples: flattened route0 merges at1702,
+route1 at1722; the second split is3055 or3075. A static route index cannot
+identify the live graph node after arbitrary branch choices.
+
+- 0043a622 reads actor+2c and physical sub-slice e0/e4 at0043a631/0043a63f.
+  Wall terrain/origin/selectors must come from that retained physical slice,
+  including discarded halves and reused128-slot cells.
+- 004393d9..00439496 follows physical forward/backward candidates and chooses
+  a true fork by actor lateral against half0's right edge. There is no
+  flattened-route==0 gate. A single half0 road can re-enter merge half1;
+  graph-node continuity distinguishes reentry from a new fork.
+- 0040652c..00406590 advances parked riders through the graph. At a split,
+  0040654b reads signed byte+18, independent of the rider's previous branch.
+  Wake-up must restore the matching live graph-node half and its origin.
+- 0044ee29..0044ee67 steers traffic using car+2c and sub-slice+cc. Traffic
+  therefore retains its own physical pointer through motion and separation;
+  using the player's flattened road can change steering and collision masks.
+- 0044ddc5/0044de57/0044dee9 read ring-row+0c for spawn lane counts.
+  Builder00454d10 stores base+30 there (physical half0);00454d12 stores
+  base+194 in row+10 (half1). Row+14 is the selected half, not row+0c.
+  The initial half1 interpretation failed the retained CANYN fixture at15393
+  with one missing RNG draw; corrected against the builder, without reanchoring.
+- 00454c80 builds the selected half before the opposite. Retain that order for
+  intersection-zone processing and density changes, and resolve signal/zone
+  placement through actual ring slices after unequal-length branches.
+
+Recovered physical ownership changes no fixed-point law or RNG algorithm.
+Detailed fixtures, scope and final gates:
+docs/agent-handoffs/pch-level5-teleports-20261125.md.
+
 ## November 21, 2026 - measured natural cliff sequence
 
 Working E:/RR original, CANYN level5, seed1: unguarded mounted crossing at23044,

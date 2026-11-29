@@ -149,7 +149,7 @@ int main(int argc, char** argv) {
         const auto exe=assets.read("ROADRASH.EXE");
         rr::NetRaceConfig net;net.authoritative_snapshots=true;net.seed=12345;
         net.humans={{0,1,-1,"Host"},{1,2,-1,"Peer"}};
-        auto config=rr::net_race_config("NAPA",0,net);
+        auto config=rr::net_race_config("CANYN",4,net);
         auto course=rr::load_race_assets(assets,exe,config);
         auto live=rr::build_race(course,exe,config), copy=rr::build_race(course,exe,config);
         for(int t=0;t<360;++t)live.race->countdown_step();
@@ -163,8 +163,14 @@ int main(int argc, char** argv) {
         }
         auto& signal=const_cast<rr::IntersectionSignal&>(live.traffic->signals().back());
         signal.ground=-123;signal.half=1;signal.serial=987654;
+        auto& physical_car = live.traffic->cars_mut().back();
+        physical_car.slice_position = 123 * 256;
+        physical_car.slice_half = 1;
         auto packet=rr::encode_snapshot_state(live);
+
         check(rr::apply_snapshot_state(copy,packet),"real course snapshot decodes");
+        check(copy.traffic->cars().back().slice_position == physical_car.slice_position &&
+              copy.traffic->cars().back().slice_half == 1, "traffic physical branch pointer round-trips");
         if(rr::state_hash(live)!=rr::state_hash(copy)) {
             auto first=live.race->snapshot(),second=copy.race->snapshot();
             for(size_t i=0;i<std::min(first.fields.size(),second.fields.size());++i)
