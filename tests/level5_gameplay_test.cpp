@@ -298,6 +298,22 @@ void crashed_bike_projection(const rr::Assets& assets,const std::vector<uint8_t>
                     "objects before camera+18 must not emit body or shadow nodes");
     }
 }
+void cached_split_ground(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
+    auto game=make_game(assets,exe,high);
+    rr::RouteSample here{},left{},right{};
+    here.path.left=here.path.right=500;
+    here.path.shoulder_left=here.path.shoulder_right=150;
+    left.path=right.path=here.path;right.offset=1000;
+    rr::TerrainSlice hill;hill.type=4;
+    for(int band=0;band<3;++band) {
+        hill.points[2*band]={-1650-band*1000,100+band*100};
+        hill.points[2*band+1]={1650+band*1000,100+band*100};
+    }
+    rr::RingStatics statics;statics.borr_count=1;statics.borr[0]=-800;
+    game->assets.scene->cache_static_ground(here,left,statics,hill,hill,&right,&hill);
+    require(statics.borr_ground[0]==65,
+            "left-side props at a split must interpolate through the original right-forward link");
+}
 void hill_curb_heights(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
     auto game=make_game(assets,exe,high);
     auto route=game->race().route();
@@ -496,7 +512,7 @@ int main(int argc,char** argv) {
                 upright_across_course(assets,exe,high);continue;
             }
             empty_shadow(assets,exe,high);pedestrian_hit(assets,exe,high,0);pedestrian_hit(assets,exe,high,1);pedestrian_hit(assets,exe,high,0,true);pedestrian_hit(assets,exe,high,0,true,true);
-            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);crashed_bike_projection(assets,exe,high);hill_curb_heights(assets,exe,high);cliff(assets,exe,high);
+            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);crashed_bike_projection(assets,exe,high);hill_curb_heights(assets,exe,high);cached_split_ground(assets,exe,high);cliff(assets,exe,high);
         }
         std::cout<<"level5 gameplay passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

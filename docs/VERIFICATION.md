@@ -1,5 +1,30 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 6, 2026 — cached split scenery ground
+
+Fixed a second caller of the type4 hill-ground routine that selected the wrong
+forward branch. 00439cbc loads sub+c before testing either side; 00439e9c
+continues to use that pointer for left-side interpolation. The static prop cache
+instead selected the left-forward link for left-side props. Rider vertical and
+allocation paths already selected the right branch; they were not changed.
+This supersedes cache_static_ground's incorrect comment that the original
+uses sub+8 on the left and sub+c on the right.
+
+Added a level5 component regression in both art modes with distinct departing
+branch offsets: a left-side prop must cache ground65 through the right-forward
+link, rather than15 through the left. All ten focused checks pass,0skips:
+build/pch-v1144-regression-gates.log. All28218 compared state/RNG ticks still
+match without reanchor: build/pch-split-prop-ground-simulation-replay.log,
+exit0.2175 golden-only fields and161 sound-channel notes remain disclosed.
+
+Saved presentation/ring replay clears10456's BORR original7/native0 mismatch.
+It next fails10951/frame10920,missing DRKLITEL and HILL41C nodes:
+build/pch-split-prop-ground-render-replay.log,exit1. This is one roadside light
+and one hill polygon, not two hills. Full rendering/field/finish acceptance
+remains incomplete. The original capture prohibition is still active and no
+new capture, desktop takeover, or installer execution occurred.
+
+
 ## December 6, 2026 — hill shoulder projection height
 
 Corrected type4 hill shoulders carrying DLSR curb height into projection.

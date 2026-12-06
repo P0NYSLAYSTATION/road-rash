@@ -200,9 +200,10 @@ void CourseScene::cache_static_ground(const RouteSample& here, const RouteSample
                                      RingStatics& statics,const TerrainSlice& a,const TerrainSlice& b,
                                      const RouteSample* right,const TerrainSlice* right_terrain) const {
     const auto height=[&](int32_t lateral) {
-        // 00439b10 follows sub+8 for the left side and sub+c for the right.
-        // On the final common slice these link to different departing branches.
-        const bool use_right=right && right_terrain && lateral>here.path.right;
+        // 00439cbc loads sub+c before either side of the type4 hill case.
+        // 00439e9c keeps that same forward pointer for left-side interpolation.
+        // On the final common slice both sides therefore use the right branch.
+        const bool use_right=right && right_terrain;
         const auto& forward=use_right ? *right : next;
         const auto& terrain=use_right ? *right_terrain : b;
         const auto value=terrain_height(a,here.path,terrain,forward.path,lateral*256,128,
