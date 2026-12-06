@@ -183,8 +183,24 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
         });
         visible.insert(visible.end(),heads.begin(),heads.end());
     }
-    std::stable_sort(visible.begin(), visible.end(),
-                     [](const Visible& a,const Visible& b) { return a.position>b.position; });
+    if (visible.size() > 1) {
+        // 00438490 registers the retained position-sorted object list, not the
+        // rider pool. Equal-position bikes/halves keep that list's tie order.
+        // This matters when two riders collide and share an exact Q8 position.
+        const auto scheduled = race().schedule_order();
+        auto draw_rank = [&](const Visible& item) {
+            if (!item.car && !item.pedestrian && !item.signal) {
+                const uint32_t type = item.body || !race().riders()[item.index].crash_active ? 8u : 4u;
+                for (size_t n = 0; n < scheduled.size(); ++n)
+                    if (scheduled[n].rider == int(item.index) && scheduled[n].type == type) return n;
+            }
+            return scheduled.size();
+        };
+        std::stable_sort(visible.begin(), visible.end(), [&](const Visible& a,const Visible& b) {
+            if (a.position != b.position) return a.position > b.position;
+            return draw_rank(a) < draw_rank(b);
+        });
+    }
     std::vector<DrawNode> output;
     for (const auto& item : visible) {
         const size_t i = item.index;

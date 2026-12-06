@@ -698,6 +698,7 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
         int32_t sine, cosine;
     };
     std::vector<std::array<Road, 2>> roads(slices.size());
+    if (tunnel_projection_.size() < slices.size()) tunnel_projection_.resize(slices.size());
     // Plan 19 Task 4: the ceiling stays logical (240 Q16 view rows); only
     // ViewMode::map converts it to surface rows at render time.
     int32_t ceiling = 240 * 65536;
@@ -769,6 +770,7 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
         int32_t slice_maximum_row = INT32_MIN;
         for (int r = 0; r < slice.count; ++r) {
             auto& road = roads[n][r];
+            road.tunnel_point = tunnel_projection_[n][r];
             const bool own = slice.count == 1 || r == slice.own;
             road.section = own ? sample.section : sample.other_section;
             road.local = own ? sample.local : sample.other_local;
@@ -916,6 +918,7 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                 road.tunnel_point = road.wall_height[1] > 0
                                         ? RasterPoint{wrap(int64_t(left_x) - half_lane), road.arch[2].y}
                                         : RasterPoint{wrap(int64_t(right_x) + half_lane), road.arch[3].y};
+                tunnel_projection_[n][r] = road.tunnel_point;
                 // 0x0040d420's per-sample portal lean (0x0047ea84/0x0047ea80).
                 const int32_t span = wrap(int64_t(outer_edge[1] - outer_edge[0]) * arch_[1]);
                 const int32_t angle =

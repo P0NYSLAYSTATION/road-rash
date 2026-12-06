@@ -270,6 +270,22 @@ void crashed_bike_projection(const rr::Assets& assets,const std::vector<uint8_t>
         require(found,"level5 crashed motorcycle sprite321 was not emitted");
         require(me.bike.i32(0x60)==roll,"sprite projection must preserve simulated motorcycle roll");
     }
+    // Two crashed motorcycles can land at the same position. Original
+    // registration keeps the object-list tie, rather than rider-pool order.
+    auto& other=race.riders()[1];
+    other=me;
+    other.colour=uint8_t((me.colour+1)%16);
+    const auto* other_body=game->assets.actors->texture(0,321,other.colour);
+    require(other_body && other_body!=body,"equal-position fixture needs distinct rider colours");
+    const auto tied=game->rider_nodes(near,far,0,240*65536,(me.bike.i32(0x1c)&255)>=128);
+    size_t mine=tied.size(),theirs=tied.size();
+    for(size_t n=0;n<tied.size();++n) {
+        if(tied[n].texture==body)mine=n;
+        if(tied[n].texture==other_body)theirs=n;
+    }
+    require(theirs<mine && mine<tied.size(),
+            "equal-position motorcycles must retain the later-spawned object's list precedence");
+    other.parked=true;
     const auto* shadow=game->assets.actors->texture(2,321,me.colour);
     for(int32_t offset:{-1,0,17}) {
         me.bike.i32(0x1c)=int32_t(game->blend_camera_position())+offset;

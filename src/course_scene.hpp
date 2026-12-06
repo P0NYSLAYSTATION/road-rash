@@ -126,6 +126,10 @@ class CourseScene {
     std::map<std::pair<uint32_t, uint32_t>, TerrainSlice> base_saved_; // originals of ring-written samples
     std::vector<std::vector<std::array<uint16_t, 4>>> family_slots_;
     const AnimationFrame* family_object_frame(uint16_t, const SceneryObject&) const;
+    // 00444630 only writes projected +f4/+f8 for type-3 tunnel rows.
+    // 0040d392 reads the neighbouring row even after it becomes a cliff.
+    // These are projection-buffer slots (distance/road), not world samples.
+    mutable std::vector<std::array<RasterPoint, 2>> tunnel_projection_;
     mutable std::optional<std::array<uint16_t,4>> render_families_;
     uint16_t render_family(uint32_t section,uint32_t local,uint8_t selector) const {
         return render_families_?(*render_families_)[selector>>6]:family_slots_.at(section).at(local)[selector>>6];

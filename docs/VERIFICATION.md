@@ -1,5 +1,32 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 6, 2026 — retained tunnel projection and actor ties
+
+Saved level-5 CANYN scene3360/tick3245 proved that projected row32,
+now terrain type1, retains +f4/+f8 from its previous tunnel projection.
+Before and after are both (16255015,5500563); row31/type3 updates to
+(16181497,5402013). Together with the two wall bases these exactly reproduce
+the missing CLIFF3B quad. 00444a98 skips tunnel writes for non-type3;
+00444bc3/00444bef write the point for type3; 0040d392 reads both rows
+without requiring the far row to remain a tunnel. CourseScene now preserves
+these points by projection row/road slot across draws, matching buffer reuse.
+Local numeric evidence: build/pch-tunnel-projection-retention-evidence.json.
+
+Offline presentation replay clears3245 and next failed6295/frame6360:
+two riders shared position208491 but native pool order reversed their painter
+order. 00438490 registers the retained object list; native equal-position
+riders now follow schedule_order, including the separate bike/half nodes.
+Added a level5 equal-position crashed-motorcycle fixture in both art modes.
+Nine focused checks pass,0skips: build/pch-v1141-regression-gates.log.
+
+Saved replay with both fixes advances to7394/frame7440, where an RRSSTA
+terrain quad differs. Log: build/pch-retained-tunnel-and-tie-render-replay.log,
+exit1. This is progress, not complete rendering parity. The existing28218tick
+simulation result covers compared fields only and stops before the finish;
+2175 unconsumed field names remain open. No new original captures or desktop
+takeover occurred. Installer execution remains excluded.
+
+
 ## December 6, 2026 — physical merge trackers
 
 Fixed premature opponent wakeup on reintroduced merge arms. Tracker traversal
