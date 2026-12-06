@@ -202,6 +202,10 @@ void split_shoulders() {
           "merge reentry fixture retains the right branch graph road");
     check(right_branch->forward_slice(618 * 256, 0) == std::pair<int32_t,uint8_t>{619 * 256, 1},
           "a common physical half0 must follow its own road into merge half1");
+    check(right_branch->backward_slice(619 * 256,0) == std::pair<int32_t,uint8_t>{619 * 256,0},
+          "the reintroduced opposite merge arm retains a backward self-link");
+    check(right_branch->backward_slice(619 * 256,1) == std::pair<int32_t,uint8_t>{618 * 256,0},
+          "the continuing merge arm links back to the single road");
     for (int i = 0; i < 60; ++i) right_branch->advance(256, random, {});
     const auto merge_left = right_branch->retained_sample(699 * 256, 0);
     check(merge_left && right_branch->cross_slice(700 * 256, 0, false,

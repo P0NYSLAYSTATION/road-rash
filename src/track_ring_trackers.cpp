@@ -47,7 +47,7 @@ void TrackRing::step_trackers(uint8_t kind, int32_t delta) {
         const auto& destination = shoulders_[next.slot];
         if (destination.count == 1) next.half = 0;
         if (!(destination.motion_valid & (1u << next.half)) ||
-            (forward && (old_parent.closed & (1u << old.half)))) next = old;
+            ((forward ? old_parent.closed : old_parent.back_closed) & (1u << old.half))) next = old;
         t.slice = next;
         const auto& parent = shoulders_[next.slot];
         const uint32_t node = parent.location[next.half].first;

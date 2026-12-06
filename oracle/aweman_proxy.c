@@ -62,6 +62,7 @@ static BOOL defer_fixture_exit(UINT code) {
     return TRUE;
 }
 static int g_drive;
+static int g_drive_end_sample = -1;
 static int readable(uintptr_t p, size_t size);
 
 /* Plan 10 simulation oracle: per-tick dumps of riders and cars. */
@@ -213,7 +214,7 @@ static uint32_t __cdecl hook_controls(void) {
     if (!g_drive) return ((uint32_t(__cdecl*)(void))0x0044f800)();
     uint32_t controls = 1;          // original accelerate bit
     if (g_drive == 3) return 1 | 4; // plan 11a Task 3 Step 5: accelerate + hold left (crest hunting)
-    if (g_drive == 4 || g_drive == 5) {
+    if (g_drive >= 4 && g_drive <= 6) {
         //Conservative human inputs for sustained captures, without touching
         //simulation state: predict lateral drift and limit speed in curves.
         const uintptr_t rider = (uint32_t)RD32(0x004642d8);
@@ -223,7 +224,7 @@ static uint32_t __cdecl hook_controls(void) {
         if (!readable(slice, 0xe8)) return controls;
         const int32_t left = (int32_t)RD32(slice + 0xe0), right = (int32_t)RD32(slice + 0xe4);
         int64_t centre = ((int64_t)left + right) * 128;
-        if (g_drive == 5 && right - left >= 120) {
+        if (g_drive >= 5 && right - left >= 120) {
             // Ordinary human controls: prefer the forward lane, rather than
             // riding the centre line into oncoming traffic. +cc is the road
             // origin even when its two sides have different widths.
@@ -232,18 +233,28 @@ static uint32_t __cdecl hook_controls(void) {
             if (lane > right - 60) lane = right - 60;
             centre = (int64_t)lane * 256;
         }
+        int cop_near = 0;
+        if (g_drive == 6) {
+            const uintptr_t cop = (uint32_t)RD32(0x004642dc);
+            if (readable(cop, 0x144))
+                cop_near = llabs((int64_t)(int32_t)RD32(cop + 0x1c) - (int32_t)RD32(rider + 0x1c)) < 8 * 256;
+        }
         const int64_t predicted = (int32_t)RD32(rider + 0x28) +
                                   (int64_t)(int32_t)RD32(rider + 0x10c) * 8;
         const int32_t bend = (int32_t)RD32(slice + 0xb4);
         // +b4 is16.16. Preserve mode4's old conservative threshold so every
         // accepted control stream remains reproducible; mode5 uses six units.
-        int32_t target = abs(bend) >= (g_drive == 5 ? 6 * 65536 : 6) ? 4000 : 6000;
+        int32_t target = abs(bend) >= (g_drive >= 5 ? 6 * 65536 : 6) ? 4000 : 6000;
+        if (g_drive == 6) target = abs(bend) >= 6 * 65536 ? 6000 : 10000;
         if (llabs(centre - predicted) > 100 * 256) target = 2500;
         const int32_t speed = (int32_t)RD32(rider + 0xec);
         controls = speed < target - 200 ? 1 : speed > target + 200 ? 2 : 0;
         if (centre - predicted > 10 * 256) controls |= 0x200;
         if (centre - predicted < -10 * 256) controls |= 4;
-        if (g_drive == 5) {
+        if (g_drive == 6 && cop_near && abs(bend) < 6 * 65536 &&
+            llabs(centre - predicted) < 60 * 256 && speed > 3000 && speed < 14000)
+            controls = (controls & ~2u) | 1 | 0x10; // verified accelerate/nitro bits; no state writes
+        if (g_drive >= 5) {
             const uintptr_t cop = (uint32_t)RD32(0x004642dc);
             if (readable(cop, 0x144) &&
                 llabs((int64_t)(int32_t)RD32(cop + 0x1c) - (int32_t)RD32(rider + 0x1c)) < 3 * 256 &&
@@ -255,6 +266,10 @@ static uint32_t __cdecl hook_controls(void) {
         if (margin > 60) margin = 60;
         if (margin < 0) margin = 0;
         const int32_t position = (int32_t)RD32(rider + 0x1c);
+        if (g_drive_end_sample >= 0 && (position >> 8) >= g_drive_end_sample) {
+            g_quit_after = (int)g_sim_frames + 1;
+            if (g_out) fprintf(g_out, "# driver reached target: tick=%u sample=%d\n", tick, position >> 8);
+        }
         const int can_drive = g_race_started && RD32(0x004753c0) == 0 &&
                               RD32(rider + 0x2f4) == 0 && RD32(0x004c5d7c) <= 1;
         if (g_cliff_sample >= 0) {
@@ -546,7 +561,7 @@ static void dump_sim_tick(void) {
         fprintf(g_record, "%x\n", (uint32_t)RD32(0x004b7ed0));
         fflush(g_record); // the replay reader consumes one hexadecimal word per tick
     }
-    if ((g_drive == 2 || g_drive == 4 || g_drive == 5 || g_input) && getenv("RR_ORACLE_DRIVER_TRACE")) {
+    if ((g_drive == 2 || g_drive == 4 || g_drive == 5 || g_drive == 6 || g_input) && getenv("RR_ORACLE_DRIVER_TRACE")) {
         const uintptr_t bike = (uint32_t)RD32(0x004642d8);
         if (readable(bike, 0x144)) {
             const uintptr_t active = (uint32_t)RD32(bike + 0x2c);
@@ -1073,7 +1088,9 @@ static void dump_sim_tick(void) {
                                sim_field_value(node, rr_sim_car_fields[f].offset, rr_sim_car_fields[f].width,
                                                rr_sim_car_fields[f].is_signed));
                     }
-                    static const uint32_t motion_words[] = {0x104, 0x10c, 0x110, 0x114, 0x118,
+                    static const uint32_t motion_words[] = {0x20, 0x24, 0x34, 0x3c, 0xf4, 0x160,
+                                                           0x174, 0x178, 0x17c, 0x194,
+                                                           0x104, 0x10c, 0x110, 0x114, 0x118,
                                                            0x128, 0x12c, 0x158, 0x15c};
                     for (unsigned i = 0; i < sizeof motion_words / sizeof motion_words[0]; ++i) {
                         snprintf(key, sizeof key, "ring.%x.motion_%x", node, motion_words[i]);
@@ -5207,8 +5224,9 @@ static int rr_install_hooks(void) {
     if (GetEnvironmentVariableA("RR_ORACLE_GROUND_TRACE", buf, sizeof buf)) g_ground_trace = atoi(buf) != 0;
     if (GetEnvironmentVariableA("RR_ORACLE_DRIVE", buf, sizeof buf)) {
         g_drive = atoi(buf);
-        if (g_drive < 0 || g_drive > 5) return 0;
+        if (g_drive < 0 || g_drive > 6) return 0;
     }
+    if (GetEnvironmentVariableA("RR_ORACLE_END_SAMPLE", buf, sizeof buf)) g_drive_end_sample = atoi(buf);
     if (GetEnvironmentVariableA("RR_ORACLE_SIM", buf, sizeof buf)) g_sim = atoi(buf) != 0;
     if (GetEnvironmentVariableA("RR_ORACLE_SEED", buf, sizeof buf)) g_seed = atoi(buf);
     if (GetEnvironmentVariableA("RR_ORACLE_RECORD", path, sizeof path) && path[0])

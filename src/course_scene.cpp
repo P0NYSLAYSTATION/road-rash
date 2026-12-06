@@ -395,7 +395,9 @@ const std::vector<SceneryObject>& CourseScene::objects(uint32_t section, uint32_
 }
 const AnimationFrame* CourseScene::object_frame(uint32_t section, uint32_t local,
                                                 const SceneryObject& object) const {
-    const uint16_t id = render_family(section,local,object.selector);
+    return family_object_frame(render_family(section,local,object.selector), object);
+}
+const AnimationFrame* CourseScene::family_object_frame(uint16_t id, const SceneryObject& object) const {
     const auto family = families_.find(id);
     if (family == families_.end()) return nullptr;
     const auto offset =
@@ -410,6 +412,12 @@ const AnimationFrame* CourseScene::object_frame(uint32_t section, uint32_t local
         animation = animations_.emplace(key, read_animation(family->second.bytes, *offset)).first;
     if (animation->second.frames.size() < 3) return nullptr;
     return &animation->second.frames[2];
+}
+const AnimationFrame* CourseScene::family_static_frame(uint16_t family, uint8_t selector, bool billboard) const {
+    SceneryObject object;
+    object.selector = selector;
+    object.static_family = billboard;
+    return family_object_frame(family, object);
 }
 const AnimationFrame* CourseScene::static_frame(uint32_t section, uint32_t local, uint8_t selector,
                                                 bool billboard) const {

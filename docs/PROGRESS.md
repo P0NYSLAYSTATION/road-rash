@@ -1,5 +1,11 @@
 # Port progress
 
+## December 6, 2026 - active level5 parity progress
+
+Fixed signed boost throttle, repeated-hit timing, conditional contact sorting, physical traffic contacts/lanes, pedestrian crossing scans, car-pool placement resets, retained cop target lifetime and discarded-arm backward self-links. Collision frames now resolve from the resident family on first draw. Traffic sprites include collision lift and ground. Snapshot schema7 includes retired cop images, police history and reverse closures.
+
+Focused gate:7/7pass,0skips, including new CANYN level5 cop retirement/respawn snapshot coverage. The stopped diagnostic matches16893ticks. The accepted28218tick active recording matches through24665 and fails24666 on two extra roadside nodes. Raw sparse scenes first fail1054/frame1200; the earlier traffic-height error931 is fixed. Presentation prediction separately differs62. These remain work items, not waived comparisons or completed parity. No captures after the owner's restriction and no installer execution.
+
 ## November 29, 2026 - physical split-road actor continuity
 
 Fixed retained-road identity for level-5 Pacific Highway (CANYN) splits/merges.

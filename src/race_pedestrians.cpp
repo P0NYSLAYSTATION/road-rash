@@ -399,7 +399,10 @@ size_t Race::pedestrian_sample(const Pedestrian& p) const {
 int Race::pedestrian_lane(const Pedestrian& p) const {
     // 0x0044a020(obj, 0): lanes of 250 world units from the slice centre.
     const auto& s = route_of(p.body)[pedestrian_sample(p)];
-    const int32_t d = int32_t(uint32_t(p.body.bike.i32(0x28)) - uint32_t(s.offset * 256));
+    int32_t offset = s.offset;
+    if (const auto* ring = nearest_ring(p.body.bike.i32(0x1c)))
+        offset = ring->retained_offset(int32_t(p.body.sample * 256), p.body.slice_half.value_or(s.half)).value_or(offset);
+    const int32_t d = int32_t(uint32_t(p.body.bike.i32(0x28)) - uint32_t(offset * 256));
     return int8_t(int32_t(int64_t(sar8(d)) / 250) - (d < 0 ? 1 : 0));
 }
 
@@ -412,34 +415,29 @@ bool Race::pedestrian_road_clear(const Pedestrian& p, int factor, int delta) con
     const bool ahead = lane < 0;
     const int32_t pos = p.body.bike.i32(0x1c);
     bool found = false;
-    int32_t best_gap = 0, other_pos = 0, other_velocity = 0;
-    auto consider = [&](int32_t opos, int32_t olateral, int32_t ooffset, int32_t velocity) {
-        if (ahead ? opos <= pos : opos >= pos) return;
-        const int32_t d = int32_t(uint32_t(olateral) - uint32_t(ooffset * 256));
-        if (int8_t(int32_t(int64_t(sar8(d)) / 250) - (d < 0 ? 1 : 0)) != lane) return;
-        const int32_t gap = std::abs(opos - pos);
-        if (found && gap >= best_gap) return;
+    int32_t other_pos = 0, other_velocity = 0;
+    //0044a070 walks the shared sorted node list, including its physical
+    //roadway masks. Flat route centres can classify an opposite-arm car
+    //as blocking the pedestrian's lane after the player chooses a fork.
+    build_scan_list();
+    int at = -1;
+    const int pedestrian = int(&p - pedestrians_->pool().data());
+    for (size_t i = 0; i < scan_.size(); ++i)
+        if (scan_[i].pedestrian == pedestrian) { at = int(i); break; }
+    while (at >= 0) {
+        at = scan_next(at, 0x14, ahead, -1);
+        if (at < 0) break;
+        const auto& other = scan_[size_t(at)];
+        int32_t offset = other.sample->offset;
+        if (const auto* ring = nearest_ring(other.position))
+            offset = ring->retained_offset(other.slice_position,
+                                           other.slice_half.value_or(other.sample->half)).value_or(offset);
+        const int32_t d = int32_t(uint32_t(other.lateral) - uint32_t(offset * 256));
+        if (int8_t(int32_t(int64_t(sar8(d)) / 250) - (d < 0 ? 1 : 0)) != lane) continue;
         found = true;
-        best_gap = gap;
-        other_pos = opos;
-        other_velocity = velocity;
-    };
-    for (const auto& r : riders_) {
-        if (!r.bike_slice_present)
-            continue; // 0x00449ce0 skips nodes without a slice (+0x2c), e.g. parked bikes
-        const auto& sample = route_of(r)[r.sample];
-        if (sample.dual && r.route != p.body.route) continue; // 0x00449ce0 roadway-half test
-        consider(r.bike.i32(0x1c), r.bike.i32(0x28), sample.offset, r.bike.i32(0x108));
-    }
-    if (traffic_) {
-        const auto& road = route_of(riders_[0]);
-        for (const auto& car : traffic_->cars()) {
-            if (!car.active || car.position < 0) continue;
-            const auto& own=snapshot_authority_?route_for(car.road):road;
-            const size_t s = std::min(size_t(car.position) >> 8, own.size() - 1);
-            if(snapshot_authority_&&!same_collision_road(p.body.route,p.body.sample,car.road,s))continue;
-            consider(car.position, car.lateral, own[s].offset, car.motion.i32(0x108));
-        }
+        other_pos = other.position;
+        other_velocity = other.speed;
+        break;
     }
     if (!found) return true;
     const uint32_t v = uint32_t(magnitude(other_velocity));
@@ -451,6 +449,9 @@ bool Race::pedestrian_road_clear(const Pedestrian& p, int factor, int delta) con
     const int32_t lhs = int32_t((uint32_t(q) * f) & 0xffffff0fu) >> 4;
     const int32_t rhs =
         int32_t(uint32_t(magnitude(int32_t(uint32_t(pos) - uint32_t(other_pos)))) & 0xfffffff0u);
+    if (std::getenv("RR_SIM_TRACE_TICK") && ticks_ == std::atoi(std::getenv("RR_SIM_TRACE_TICK")))
+        std::fprintf(stderr, "ped-clear serial %u lane %d delta %d other %d velocity %d factor %d threshold %d gap %d clear %d\n",
+                     unsigned(p.serial), int(lane), delta, other_pos, other_velocity, factor, lhs, rhs, int(lhs <= rhs));
     return lhs <= rhs;
 }
 
@@ -478,6 +479,10 @@ void Race::think_pedestrian(Pedestrian& p) {
     const int32_t player = snapshot_authority_
         ? nearest_human(p.body.bike.i32(0x1c)).half_mirror.position : player_half_position();
     const uint32_t tick = uint32_t(ticks_);
+    if (std::getenv("RR_SIM_TRACE_TICK") && ticks_ == std::atoi(std::getenv("RR_SIM_TRACE_TICK")))
+        std::fprintf(stderr, "ped-think serial %u loaded %d has0 %d has5 %d player %d trigger %d graphics %u\n",
+                     unsigned(p.serial), int(p.loaded()), int(p.has(0)), int(p.has(5)), player, p.trigger,
+                     p.look ? p.look->graphics_offset : 0);
     auto set = [&](int8_t code) {
         if (p.look) set_animation(p.animation, p.look->bank, code, tick);
     };
@@ -923,7 +928,11 @@ void Race::attach_terrain_type() {
                 if (car.kind & 1) {
                     if (((o.position ^ origin) & ~255) != 0) continue;
                 } else {
-                    const int32_t delta = int32_t(uint32_t(o.lateral) - uint32_t(o.sample->offset * 256));
+                    int32_t offset = o.sample->offset;
+                    if (const auto* ring = nearest_ring(o.position))
+                        offset = ring->retained_offset(o.slice_position,
+                                                       o.slice_half.value_or(o.sample->half)).value_or(offset);
+                    const int32_t delta = int32_t(uint32_t(o.lateral) - uint32_t(offset * 256));
                     const int lane = int8_t(int32_t(int64_t(delta / 256) / 250) - (delta < 0 ? 1 : 0));
                     if (lane != car.lane) continue;
                 }

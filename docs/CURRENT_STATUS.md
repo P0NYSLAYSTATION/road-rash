@@ -1,5 +1,15 @@
 # Current status and evidence
 
+## December 6, 2026 - active level-5 race parity progress
+
+Fixed further full-field Pacific Highway (CANYN) divergences: signed boost throttle, repeated-hit timing, conditional contact sorting, physical traffic contact references and lane lookahead, pedestrian crossing scans, first-draw collision-family selection, recycled-car placement, cached cop target lifetime, and discarded-arm backward self-links. Traffic sprites now include collision lift and allocation ground. Snapshot schema7 preserves reverse closures, retired cop images and mutable police state; peers need the same version.
+
+Current focused gate:7/7 passed, no skips, including a new CANYN level5 cop removal/respawn snapshot regression. The completed original capture canyn-l5-forward-branches-20261130.tsv contains28218 contiguous human ticks, seed1, through both split branches and exits; it intentionally stops at sample3425 rather than the finish. Strict native replay matches through24665 and first fails24666 on two extra non-rendering roadside nodes. Do not call the whole capture matched. The separately stopped drive's derived diagnostic prefix now matches all16893 completed ticks; it remains an interrupted recording, not accepted full-race evidence.
+
+Saved sparse native scenes now match past the traffic-height failure at tick931/frame1080; first remaining raw-scene mismatch is a rotated actor quad at tick1054/frame1200. Presentation prediction separately differs at tick62. Full rendering parity remains open. Existing isolated level5 cliff replay and its native scene windows remain covered by the passing focused gate.
+
+No new captures after the owner's November30 restriction. No installer execution. Numerical evidence and commands:docs/VERIFICATION.md; detailed continuation:docs/agent-handoffs/pch-active-field-20261130.md.
+
 ## November 29, 2026 - physical split-road actor continuity
 
 Fixed retained-road identity for level-5 Pacific Highway (CANYN) splits/merges.

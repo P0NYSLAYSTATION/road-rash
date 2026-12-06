@@ -74,6 +74,46 @@ static rr::RaceInstance make_race(int humans=2) {
     instance.race->set_snapshot_authority(true);
     return instance;
 }
+static void police_lifetime_snapshot(const rr::Assets& assets, const std::vector<uint8_t>& exe,
+                                     rr::test::Checks& check) {
+    rr::RaceConfig config;
+    config.course = "CANYN";
+    config.level = 4;
+    config.character = 1;
+    config.bike_from_table = true;
+    config.career = false;
+    config.ring_rng_state = 1;
+    auto live = rr::make_race_setup(assets,exe,config);
+    auto copy = rr::make_race_setup(assets,exe,config);
+    auto& race = *live.instance.race;
+    const size_t ordinary = race.riders().size();
+    if (!check(race.spawn_cop(-39),"level5 cop lifetime fixture spawns a cop")) return;
+    auto& cop = race.riders().back();
+    cop.brain.rating[0] = 123456;
+    cop.brain.current_speed = 171;
+    const int32_t outside = live.instance.ring->back_q8() - 256;
+    cop.bike.i32(0x1c) = outside;
+    cop.sample = cop.previous_sample = size_t(std::max(0,outside) >> 8);
+    //Retire through the normal scheduler window check, then seed cached
+    //handles between marking and the following unlinking prepass.
+    for (int i=0;i<20 && race.cop_index()>=0;++i) race.step(0);
+    if (!check(race.cop_index()<0 && race.riders().size()==ordinary+1,
+               "cop marks itself before the next unlinking prepass")) return;
+    auto& brain = race.riders()[0].brain;
+    brain.target_rider = brain.nbr_ahead = brain.nbr_behind = brain.overtake_latched = int(ordinary);
+    race.step(0);
+    if (!check(race.riders().size()==ordinary && brain.target_rider==int(ordinary) &&
+               brain.nbr_ahead==int(ordinary),"cop unlink retains original cached target handles")) return;
+    const auto packet=rr::encode_snapshot_state(live.instance);
+    if (!check(rr::apply_snapshot_state(copy.instance,packet),"retired cop snapshot decodes")) return;
+    check(rr::encode_snapshot_state(copy.instance)==packet,
+          "retired image, police personality and cycle round-trip exactly");
+    check(race.spawn_cop(-39) && copy.instance.race->spawn_cop(-39),
+          "both restored worlds can respawn a cop");
+    check(rr::encode_snapshot_state(live.instance)==rr::encode_snapshot_state(copy.instance),
+          "restored police lifecycle produces the same next allocation and RNG state");
+}
+
 int main(int argc, char** argv) {
     rr::test::Checks check;
     auto original=make_race(8), restored=make_race(8);
@@ -147,6 +187,7 @@ int main(int argc, char** argv) {
     if(argc>1) {
         rr::Assets assets(argv[1]);
         const auto exe=assets.read("ROADRASH.EXE");
+        police_lifetime_snapshot(assets,exe,check);
         rr::NetRaceConfig net;net.authoritative_snapshots=true;net.seed=12345;
         net.humans={{0,1,-1,"Host"},{1,2,-1,"Peer"}};
         auto config=rr::net_race_config("CANYN",4,net);

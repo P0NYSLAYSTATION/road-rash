@@ -794,6 +794,7 @@ void Race::separate(Rider& r1, uint32_t t1, Rider& r2, uint32_t t2) {
         p1.i32(0x30 + 4 * k) = p1.i32(0x1c + 4 * k);
         p2.i32(0x30 + 4 * k) = p2.i32(0x1c + 4 * k);
     }
+    contact_resort_ = true; //004373dd: only an actual separation requests the second sort
 }
 
 void Race::collide(Rider& ra, Rider& rb) {
@@ -1385,7 +1386,10 @@ void Race::apply_static_boxes() {
         auto& road = statics_[k];
         for (size_t i = size_t(std::max<int64_t>((camera >> 8) - 1, 0));
              i < road.size() && int64_t(i) * 256 <= reach; ++i)
-            if (road[i].built && !road[i].boxes_ready) {
+            if (road[i].built && (!road[i].boxes_ready ||
+                (resident_static_frames_ && ((road[i].borr_count && !road[i].borr_frame) ||
+                 std::any_of(road[i].billboard.begin(), road[i].billboard.begin()+road[i].billboards,
+                             [](const auto& b) { return !b.frame; }))))) {
                 if (ring_ && road_separation_limits_) {
                     const auto& view = route();
                     const size_t first = size_t(camera >> 8);
@@ -1402,6 +1406,20 @@ void Race::apply_static_boxes() {
                                 ground(route_half(view[first], 0)).type == 0, view[i].x_sep, (*road_separation_limits_)[depth]))
                             continue;
                     }
+                }
+                if (ring_ && resident_static_frames_) {
+                    //0044b730..0044b75a resolves at first DRAW, after the
+                    //MSRR queue has advanced, rather than at slice creation.
+                    auto& slice = road.mut(i);
+                    const bool first = !slice.boxes_ready;
+                    if (slice.borr_count && (first || !slice.borr_frame))
+                        slice.borr_frame = resident_static_frames_(ring_->resident_family(slice.borr_selector >> 6),
+                                                                 slice.borr_selector,false);
+                    for (size_t n = 0; n < slice.billboards; ++n)
+                        if (first || !slice.billboard[n].frame) {
+                            auto& b = slice.billboard[n];
+                            b.frame = resident_static_frames_(ring_->resident_family(b.selector >> 6),b.selector,true);
+                        }
                 }
                 road.mut(i).boxes_ready = true;
                 // 0x0044b630 writes +0xac only for an indexed frame-2 texture
@@ -3026,14 +3044,31 @@ int Race::ai_scan_replan(const Rider& r, bool forward, int32_t cap) const {
     // (DAT_004642dc) skips the edge test.
     build_scan_list();
     int at = scan_find(int(&r - riders_.data()), 8);
+    const bool trace = std::getenv("RR_SIM_TRACE_TICK") && ticks_ == std::atoi(std::getenv("RR_SIM_TRACE_TICK"));
+    if (trace && r.slot == 0)
+        for (const auto& node : scan_)
+            if (node.type == 8 && std::abs(node.position - r.half_mirror.position) < cap * 2)
+                std::fprintf(stderr, "neighbour-node rider %d forward %d pos %d lat %d key %d slice %d/%u present %d mask %u live %d parked %d cop %d\n",
+                             node.rider,int(forward),node.position,node.lateral,node.key,node.slice_position,
+                             unsigned(node.slice_half.value_or(0)),int(node.sample != nullptr),unsigned(node.roadway_mask),
+                             int(riders_[size_t(node.rider)].live),int(riders_[size_t(node.rider)].parked),int(riders_[size_t(node.rider)].cop));
     for (;;) {
         at = scan_next(at, 8, forward, cap);
         if (at < 0) return -1;
         const ScanObject& o = scan_[size_t(at)];
-        const Rider& q = riders_[size_t(o.rider)];
-        const SliceEdges e = edges(q, q.sample);
+        //00408d12..00408d2d checks the scanned HALF's slice, which
+        //can differ from its bike after a crash or through a split.
+        auto sample = *o.sample;
+        if (const auto* ring = nearest_ring(o.position))
+            if (const auto physical = ring->retained_sample(o.slice_position,
+                                                            o.slice_half.value_or(sample.half)))
+                sample = *physical;
         const int32_t x = o.lateral >> 8;
-        if (r.cop || (e.left < x && x < e.right)) return o.rider; // the police rider skips the edge test
+        if (trace && r.slot == 0)
+            std::fprintf(stderr, "neighbour-filter rider %d x %d edges %d/%d forward %d\n",o.rider,x,
+                         sample.offset-sample.path.left,sample.offset+sample.path.right,int(forward));
+        if (r.cop || (sample.offset - sample.path.left < x && x < sample.offset + sample.path.right))
+            return o.rider; // the police rider skips the edge test
     }
 }
 
@@ -3212,8 +3247,10 @@ void Race::contact_car_nodes(const ScanObject& a, const ScanObject& b) {
         if (o.car >= 0) {
             const auto& car = traffic_->cars()[size_t(o.car)];
             detached.bike = car.motion;
-            detached.route = riders_[0].route;
-            detached.sample = detached.previous_sample = size_t(car.position >> 8);
+            detached.route = snapshot_authority_ ? car.road : riders_[0].route;
+            detached.sample = detached.previous_sample =
+                size_t((car.slice_position < 0 ? car.position : car.slice_position) >> 8);
+            detached.slice_half = detached.previous_slice_half = car.slice_half;
             return detached;
         }
         if (o.pedestrian >= 0) return pedestrians_->pool()[size_t(o.pedestrian)].body;
@@ -3235,6 +3272,8 @@ void Race::contact_car_nodes(const ScanObject& a, const ScanObject& b) {
         if (o.car < 0) return;
         auto& car = traffic_->cars_mut()[size_t(o.car)];
         car.motion = object.bike;
+        car.slice_position = int32_t(object.sample * 256);
+        car.slice_half = object.slice_half.value_or(car.slice_half);
         car.position = object.bike.i32(0x1c);
         car.lateral = object.bike.i32(0x28);
         car.speed = object.bike.i32(0xec);
@@ -3489,7 +3528,7 @@ void Race::ai_relationship(Rider& self, const Rider& other, int event) {
 
 // 0x004095d0: side from the target half, notify both brains, select animation.
 void Race::ai_start_attack(Rider& r, bool backhand) {
-    Rider* t = r.brain.target_rider < 0 ? nullptr : &riders_[size_t(r.brain.target_rider)];
+    Rider* t = r.brain.target_rider < 0 ? nullptr : &referenced_rider(r.brain.target_rider);
     r.attack.backhand = backhand;
     r.attack.right =
         t ? r.bike.i32(0x28) < (live_schedule_ ? t->half_mirror.lateral : half_x(*t)) : r.bike.i32(0x60) >= 0;
@@ -3518,7 +3557,7 @@ void Race::ai_start_attack(Rider& r, bool backhand) {
 // 0x004092b0: true while the rider is fully behind its target.
 bool Race::ai_behind_target(const Rider& r) const {
     if (r.brain.target_rider < 0) return false;
-    const Rider& t = riders_[size_t(r.brain.target_rider)];
+    const Rider& t = referenced_rider(r.brain.target_rider);
     return r.bike.i32(0x1c) + r.bike.i32(0x178) < t.bike.i32(0x1c) - t.bike.i32(0x178);
 }
 
@@ -3526,7 +3565,7 @@ bool Race::ai_behind_target(const Rider& r) const {
 // reach scaled by brain+0x1d4, then a level-scaled random draw).
 bool Race::ai_can_overtake(Rider& r) {
     if (r.brain.target_rider < 0) return false;
-    const Rider& t = riders_[size_t(r.brain.target_rider)];
+    const Rider& t = referenced_rider(r.brain.target_rider);
     if (!(uint32_t(r.hit_until) < uint32_t(ticks_) && uint32_t(t.hit_until) < uint32_t(ticks_))) return false;
     const int32_t reach = r.brain.reach;
     // The target's half words (param_2 +0x2fc); the live scheduler keeps
@@ -3558,7 +3597,7 @@ bool Race::ai_can_overtake(Rider& r) {
 // 0x0040a4a0: true when the target is within 0xf0 ahead (adjusted for lengths).
 bool Race::ai_fight_range(const Rider& r) const {
     if (r.brain.target_rider < 0) return false;
-    const Rider& t = riders_[size_t(r.brain.target_rider)];
+    const Rider& t = referenced_rider(r.brain.target_rider);
     const int32_t ahead_t = t.bike.i32(0x1c) + t.bike.i32(0x178);
     const int32_t self_pos = r.bike.i32(0x1c) - r.bike.i32(0x178);
     if (ahead_t < self_pos) {
@@ -3588,7 +3627,7 @@ void Race::ai_transition(Rider& r) {
     AiState& ai = r.brain;
     const int32_t crash = r.bike.i32(0x2f4);
     if (crash == 0) {
-        if (ai.target_rider < 0 || !riders_[size_t(ai.target_rider)].bike_slice_present) {
+        if (ai.target_rider < 0 || !referenced_rider(ai.target_rider).bike_slice_present) {
             ai_set_state(ai, 1, -1);
             return;
         }
@@ -3617,7 +3656,7 @@ void Race::ai_transition(Rider& r) {
                 ai_set_state(ai, 3, ai.target_rider);
                 return;
             }
-            if (lane_index(riders_[size_t(ai.target_rider)], tgt_lane) && ai_fight_range(r)) {
+            if (lane_index(referenced_rider(ai.target_rider), tgt_lane) && ai_fight_range(r)) {
                 ai_set_state(ai, 5, ai.target_rider);
                 return;
             }
@@ -3921,7 +3960,7 @@ void Race::ai_state_follow(Rider& r) {
         ai_state_racing(r);
         return;
     }
-    const Rider& t = riders_[size_t(ai.target_rider)];
+    const Rider& t = referenced_rider(ai.target_rider);
     // 0x00409ca0 reads the target's half (+0x168 -> +0x2fc): position,
     // lateral, slice and speed; the live scheduler keeps them apart.
     const int32_t tpos = live_schedule_ ? t.half_mirror.position : t.bike.i32(0x1c);
@@ -4000,7 +4039,7 @@ void Race::ai_state_follow(Rider& r) {
 void Race::ai_state_shadow(Rider& r) {
     AiState& ai = r.brain;
     if (!ai_overtake(r) && ai.target_rider >= 0) {
-        const Rider& t = riders_[size_t(ai.target_rider)];
+        const Rider& t = referenced_rider(ai.target_rider);
         ai.target_speed = ai.current_speed;
         ai.target_position = t.bike.i32(0x1c);
         ai.target_x = t.bike.i32(0x28);
@@ -4015,7 +4054,7 @@ void Race::ai_state_fight(Rider& r) {
     if (!ai_overtake(r)) {
         ai_straight_target(r);
         if (ai.target_rider >= 0) {
-            const Rider& t = riders_[size_t(ai.target_rider)];
+            const Rider& t = referenced_rider(ai.target_rider);
             const int32_t tlat = t.bike.i32(0x28);
             // ...unless the rider is the police chaser, which always snaps.
             if (std::abs(ai.target_x - tlat) > 0x8fff && !r.cop) {
@@ -4129,7 +4168,12 @@ void Race::rider_think(Rider& r, uint32_t controls, bool player) {
             } else {
                 drive_mode(b, 2);
             }
-            if ((b.u8(0xc0) & 0x20) != 0) {
+            //0040ae28..0040ae67 boosts only the positive throttle branch.
+            //Braking or a negative throttle recovering toward acceleration
+            //returns before the multiplier, even on the activation tick.
+            if ((b.u8(0xc0) & 0x20) != 0 && (controls & control_accelerate) != 0 &&
+                (controls & control_brake) == 0 && (b.u8(0xc0) & 0x10) == 0 &&
+                b.i32(0x240) > 0 && b.u8(0x244) == 0) {
                 b.i32(0x114) = nitro_throttle_force(r, b.i32(0x114));
                 r.nitro_throttle = b.i32(0x114);
             } else {
@@ -4453,11 +4497,21 @@ void Race::police_think(Rider& player) {
 
 // 0x004073a0: the cop is unlinked and freed. The cop is always the last
 // rider, so removing it leaves every other index intact.
+const Rider& Race::referenced_rider(int index) const {
+    if (index >= 0 && size_t(index) < riders_.size()) return riders_[size_t(index)];
+    if (index >= 0 && size_t(index) == riders_.size() && !retired_cop_.empty()) return retired_cop_.front();
+    throw std::out_of_range("Invalid rider reference");
+}
+Rider& Race::referenced_rider(int index) {
+    return const_cast<Rider&>(static_cast<const Race&>(*this).referenced_rider(index));
+}
+
 void Race::remove_cop() {
     // 0x00437df0 prepass: unlink the cop that 0x004073a0 marked last tick
     // (always the newest rider; riders built later never exist).
     cop_removal_pending_ = false;
     const int index = int(riders_.size()) - 1;
+    retired_cop_.assign(1, riders_.back());
     //The police personality is a persistent record, not a fresh EXE copy
     //on each appearance.00405c80 resets selected state words, but leaves
     //other state counters and relationship easing data in that record.
@@ -4479,11 +4533,9 @@ void Race::remove_cop() {
                                    [&](const ScheduleNode& n) { return n.rider == index; }),
                     schedule_.end());
     riders_.pop_back();
-    for (auto& r : riders_) {
-        for (int* v :
-             {&r.brain.target_rider, &r.brain.nbr_ahead, &r.brain.nbr_behind, &r.brain.overtake_latched})
-            if (*v == index) *v = -1;
-    }
+    //Original removal does not rewrite other personalities' cached
+    //target/neighbour/overtake words. Keep their handles and retained
+    //object image until normal replanning or the next cop allocation.
     if (last_target_ == index) last_target_ = -1;
 }
 
@@ -4572,6 +4624,10 @@ RaceSnapshot Race::snapshot() const {
 
 void Race::fight(Rider& r, uint32_t controls, size_t index) {
     Bike& b = r.bike;
+    if (std::getenv("RR_SIM_TRACE_TICK") && ticks_ == std::atoi(std::getenv("RR_SIM_TRACE_TICK")))
+        std::fprintf(stderr, "fight-state slot %d controls %u timer %d fired %d weapon %d anim %d frame %d hitframe %d\n",
+                     r.slot, controls, r.attack.timer, int(r.attack.fired), r.attack.weapon,
+                     r.ride_animation.animation, r.ride_animation.frame, int(fight_hit_frame(r)));
     if (r.ai && ride_library_) return; // AI combat and regeneration belong to 0x00407bd0.
     if (b.i32(0x2f4) != 0) {
         r.attack.timer = 0;
@@ -4712,6 +4768,15 @@ void Race::fight(Rider& r, uint32_t controls, size_t index) {
             }
             r.attack.timer = 1;
             r.attack.fired = false;
+            if (ride_library_ && attack_codes_) {
+                //4095d0 selects immediately;4347ea then tests the retained
+                //descriptor in this same think, including a repeated swing.
+                const auto& codes = *attack_codes_;
+                set_animation_with_fallback(r.ride_animation, ride_bank(r),
+                    codes[r.attack.right ? 1 : 0][r.attack.backhand ? 1 : 0][r.attack.weapon & 3],
+                    uint32_t(ticks_), ride_library_->fallback);
+                if (ai_attack_anim(r) && fight_hit_frame(r)) resolve_hit(r, index);
+            }
         }
         return;
     }
@@ -4743,6 +4808,10 @@ bool Race::fight_reach(const Rider& self, const Rider& other, bool side) const {
     const int32_t lat = live_schedule_ ? other.half_mirror.lateral : other.bike.i32(0x28);
     const int32_t pos = live_schedule_ ? other.half_mirror.position : other.bike.i32(0x1c);
     const int32_t height = live_schedule_ ? other.half_mirror.height : other.bike.i32(0x20);
+    if (std::getenv("RR_SIM_TRACE_TICK") && ticks_ == std::atoi(std::getenv("RR_SIM_TRACE_TICK")))
+        std::fprintf(stderr, "fight-reach slots %d/%d side %d weapon %d position %d/%d lateral %d/%d target-bike %d height %d/%d\n",
+                     self.slot, other.slot, int(side), self.attack.weapon, int32_t(self.bike.i32(0x1c)), pos,
+                     int32_t(self.bike.i32(0x28)), lat, int32_t(other.bike.i32(0x28)), int32_t(self.bike.i32(0x20)), height);
     if ((self.bike.i32(0x28) < lat) != side) return false;
     if (std::abs(self.bike.i32(0x1c) - pos) >= 0x40) return false;
     if (std::abs(self.bike.i32(0x28) - lat) >= weapon_reach[self.attack.weapon] * 0x1000) return false;
@@ -4780,7 +4849,7 @@ void Race::resolve_hit(Rider& r, size_t index) {
                                   std::abs(scan_[size_t(ahead)].position - scan_[size_t(self)].position)))
                 at = back;
             r.brain.target_rider = at < 0 ? -1 : scan_[size_t(at)].rider;
-            if (r.brain.target_rider >= 0) target = &riders_[size_t(r.brain.target_rider)];
+            if (r.brain.target_rider >= 0) target = &referenced_rider(r.brain.target_rider);
         }
         if (attack_codes_) {
             const auto& codes = *attack_codes_;
@@ -4807,7 +4876,8 @@ void Race::resolve_hit(Rider& r, size_t index) {
             sound(SoundEvent::swish_chain, b);
     }
     if (!target || target->ride_animation.animation == 9 || !fight_reach(r, *target, r.attack.right)) return;
-    if (index == 0) last_target_ = int(target - riders_.data());
+    if (index == 0) last_target_ = !retired_cop_.empty() && target == &retired_cop_.front()
+        ? int(riders_.size()) : int(target - riders_.data());
     // Steal: every gate above, then exactly one rand() draw.
     if (uint32_t(target->steal_until) < uint32_t(ticks_) && target->ride_animation.frame < 2 &&
         r.attack.weapon == 0 && target->attack.weapon != 0 && target->attack.weapon != 3 &&
@@ -4972,12 +5042,6 @@ void Race::advance_ride_animation(Rider& r, bool player) {
     if (r.contact_animation >= 0) {
         set_animation_with_fallback(st, bank, r.contact_animation, uint32_t(ticks_), fallback);
         r.contact_animation = -1;
-    }
-    if (r.attack.timer == 1 && attack_codes_) {
-        const auto& codes = *attack_codes_;
-        set_animation_with_fallback(
-            st, bank, codes[r.attack.right ? 1 : 0][r.attack.backhand ? 1 : 0][r.attack.weapon & 3],
-            uint32_t(ticks_), fallback);
     }
     RidingAnimationInput input;
     input.speed = r.bike.i32(0xec);
@@ -5227,7 +5291,7 @@ void Race::countdown_step() {
         // 004383b6 invokes the contact pass even on the initial ticks
         // with zero controls. Hiway's grid overlaps a pedestrian here.
         collide_riders();
-        sort_schedule();
+        if (contact_resort_) sort_schedule(); //004383bb..004383c5
         parked_pace_band();
         prepare_static_boxes();
         update_traffic_windows(false);
@@ -5267,6 +5331,7 @@ void Race::countdown_step() {
 }
 
 void Race::collide_riders() {
+    contact_resort_ = false; //004368f8
     // 0x004368f0 over the position-sorted object list. Outer nodes: those the
     // scheduler ran this tick (+0x10 == tick) with flags & 6 == 6 (frozen
     // solo nodes never qualify). Each first meets the BORR hazards when its
@@ -5408,6 +5473,14 @@ void Race::collide_riders() {
             const ScanObject b = scan_[j];
             if (!rider_or_ped(b)) continue;
             Bike& bb = bike_of(b);
+            if (std::getenv("RR_SIM_TRACE_TICK") && ticks_ == std::atoi(std::getenv("RR_SIM_TRACE_TICK")) &&
+                ((a.rider == 0 && b.car >= 0) || (b.rider == 0 && a.car >= 0)) &&
+                std::abs(int32_t(ab.i32(0x1c)) - int32_t(bb.i32(0x1c))) < 1024)
+                std::fprintf(stderr, "car-pair rider %d/%d type %u/%u car %d/%d flags %u/%u pos %d/%d lat %d/%d height %d/%d extents %d,%d,%d/%d,%d,%d masks %u/%u\n",
+                             a.rider,b.rider,a.type,b.type,a.car,b.car,unsigned(ab.u8(0xc0)),unsigned(bb.u8(0xc0)),
+                             int32_t(ab.i32(0x1c)),int32_t(bb.i32(0x1c)),int32_t(ab.i32(0x28)),int32_t(bb.i32(0x28)),int32_t(ab.i32(0x20)),int32_t(bb.i32(0x20)),
+                             int32_t(ab.i32(0x174)),int32_t(ab.i32(0x178)),int32_t(ab.i32(0x17c)),int32_t(bb.i32(0x174)),int32_t(bb.i32(0x178)),int32_t(bb.i32(0x17c)),
+                             unsigned(a.roadway_mask),unsigned(b.roadway_mask));
             if (b.car >= 0 && !traffic_->cars()[size_t(b.car)].collides) continue;
             // 0x004368f0 inner: flags & 5 == 5, unconditionally (solo and
             // live). The solo path previously skipped this, contacting
@@ -5694,7 +5767,7 @@ void Race::step(std::span<const uint32_t> words) {
         collide_pedestrians();
     }
     if (live_schedule_) {
-        sort_schedule();    // 0x004383e0 again after the 0x004368f0 contacts
+        if (contact_resort_) sort_schedule(); //004383bb..004383c5: conditional after contacts
         parked_pace_band(); // 0x00407610 closes 0x00438170
     }
     // Riding animations advance inside each rider's think (step_rider).

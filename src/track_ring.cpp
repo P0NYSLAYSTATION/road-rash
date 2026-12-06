@@ -560,12 +560,17 @@ void TrackRing::build_slice(Walker& w, int32_t ring_q8, const ActorSink& sink) {
     if (w.dual) build_half(w.halves[w.active ^ 1], ring_q8, sink, w.front, w.active ^ 1, true);
     auto& stored = shoulders_[size_t((uint32_t(ring_q8) >> 8) & 127)];
     stored.position = ring_q8;
-    stored.closed = 0;
+    stored.closed &= w.dual ? uint8_t(0) : uint8_t(2);
+    stored.back_closed &= w.dual ? uint8_t(0) : uint8_t(2);
     stored.countdown = int8_t(w.countdown);
     stored.bands = {4,4};
     stored.count = w.dual ? 2 : 1;
     stored.active = w.dual ? w.active : uint8_t(0);
     auto& previous = shoulders_[size_t(((uint32_t(ring_q8) >> 8) - 1) & 127)];
+    //A merge window reintroduces the opposite arm without connecting its
+    //back link to the continuing single road (00454f8b..00454f97).
+    if (w.front && w.dual && previous.count == 1 && w.event == 6)
+        stored.back_closed |= uint8_t(1u << (w.active ^ 1));
     //00454c80: collapsing a committed split leaves the discarded half's
     //last forward link pointing to itself; it does not enter the chosen road.
     if (w.front && !w.dual && previous.count == 2 && w.event != 1 && branch_committed_) {

@@ -172,7 +172,7 @@ size_t TrafficSystem::next_free(size_t first, size_t last) const {
 }
 
 bool TrafficSystem::place(uint8_t kind, int8_t lane, const RouteSample& requested, int32_t spawn_q8,
-                          const std::function<uint32_t()>& random) {
+                          const std::function<uint32_t()>& random, const std::vector<RouteSample>& route) {
     if (net_) {
         // 0x0044df60 networked gates, before its _rand(): no odd kinds, and
         // nothing between this window's human and a nearby human.
@@ -222,6 +222,7 @@ bool TrafficSystem::place(uint8_t kind, int8_t lane, const RouteSample& requeste
         car.jitter_b = int8_t(random());      // +0x1c9
         car.jitter_c = int8_t(random());      // +0x1ca
         car.serial = ++serial_;               // DAT_004b7e98
+        place_car_motion(car, route);
         car.active = true;
         return true;
     }
@@ -279,6 +280,19 @@ void TrafficSystem::init_car(Bike& body, int kind) const {
     init_object(body, object);
 }
 
+void TrafficSystem::place_car_motion(TrafficCar& car, const std::vector<RouteSample>& route) const {
+    //004389d3..00438a01 initializes placement on EVERY allocation, even
+    //when004387a0 retained a recycled mover's other velocity words.
+    //In particular a car previously lifted by contact must spawn at height0.
+    Bike& body = car.motion;
+    body.i32(0x1c) = car.position;
+    body.i32(0x20) = 0;
+    body.i32(0x24) = signal_ground_ ? signal_ground_(route,car.position,car.lateral,car.slice_half) : 0;
+    body.i32(0x28) = car.lateral;
+    for (int i = 0; i < 4; ++i) body.i32(0x30 + i * 4) = body.i32(0x1c + i * 4);
+    for (int offset : {0x18,0x58,0x5c,0x60,0xa8,0xac,0xb0,0xb4,0xbc}) body.i32(offset) = 0;
+}
+
 int32_t TrafficSystem::car_half_width(const TrafficCar& car) {
     return (car.kind & 1) ? crossing_half_width : 0x4000;
 }
@@ -332,9 +346,13 @@ TrafficSystem::LaneProbe TrafficSystem::lane_probe(const TrafficCar& car,
         PathSample value = route[size_t(slot)].path;
         auto physical = std::pair<int32_t,uint8_t>{index * 256, route[size_t(slot)].half};
         if (ring && car.slice_position >= 0) {
+            //0044e710 reads fixed +8/+18 neighbours of the physical
+            //slice. These preserve its half even at a fork; lateral branch
+            //selection belongs to movement, not lane-word lookahead.
             physical = {car.slice_position, car.slice_half};
             for (int32_t n = sample; n != index; n += index > sample ? 1 : -1)
-                physical = ring->cross_slice(physical.first, physical.second, index > sample, car.lateral);
+                physical = index > sample ? ring->forward_slice(physical.first, physical.second)
+                                          : ring->backward_slice(physical.first, physical.second);
             if (const auto retained = ring->retained_sample(physical.first, physical.second)) value = retained->path;
         }
         if (ring)
@@ -342,6 +360,10 @@ TrafficSystem::LaneProbe TrafficSystem::lane_probe(const TrafficCar& car,
                 value.right_q8 = (*lanes)[0];
                 value.left_q8 = (*lanes)[1];
             }
+        if (std::getenv("RR_SIM_TRACE_TICK") && car.last_tick == std::atoi(std::getenv("RR_SIM_TRACE_TICK")))
+            std::fprintf(stderr, "traffic-lane serial %u pos %d slice %d half %u index %d slot %d physical %d/%u lanes %d/%d front %d\n",
+                         unsigned(car.serial), car.position, car.slice_position, unsigned(car.slice_half),
+                         index, slot, physical.first, unsigned(physical.second), value.right_q8, value.left_q8, front_q8);
         return value;
     };
     auto at = [&](int32_t index) {
@@ -370,7 +392,7 @@ TrafficSystem::LaneProbe TrafficSystem::lane_probe(const TrafficCar& car,
             next.left_q8,
             previous.right_q8,
             previous.left_q8,
-            ring ? ring->slice_event(car.position)
+            ring ? ring->slice_event(car.slice_position < 0 ? car.position : car.slice_position)
                  : int32_t(route[size_t(ring_slot_sample(sample, front_q8, size))].event)};
 }
 
@@ -721,6 +743,7 @@ void TrafficSystem::move(TrafficCar& car, const std::vector<RouteSample>& route,
                            at.path.marking_flags,
                            uint8_t(terrain_type_ ? terrain_type_(at) : 0)};
     integrate_speed(body, physics_, surface_class(edges, car.lateral));
+    bool cursor_blocked = false;
     advance_actor_motion(body, physics_, [&](int32_t distance) {
         // 0x00439270/0x004394c0: cars follow the road through the same
         // swept bend/rise law as other actors, including the heading word.
@@ -743,6 +766,7 @@ void TrafficSystem::move(TrafficCar& car, const std::vector<RouteSample>& route,
                 before_motion = ring->retained_motion(car.slice_position, car.slice_half);
                 if (((from ^ to) & ~255) != 0) {
                     const auto next = ring->cross_slice(car.slice_position, car.slice_half, to > from, body.i32(0x28));
+                    cursor_blocked |= next.first == car.slice_position;
                     car.slice_position = next.first;
                     car.slice_half = next.second;
                 }
@@ -784,7 +808,8 @@ void TrafficSystem::move(TrafficCar& car, const std::vector<RouteSample>& route,
     car.lateral = body.i32(0x28);
     const bool outside = windows_.size() < 2 ? (car.position >= front_q8 || car.position < back_q8)
                                              : !inside_any_window(car.position, front_q8, car.road);
-    if (ring && car.slice_position != (car.position & ~255) && ring->forward_closed(car.slice_position, car.slice_half))
+    if (cursor_blocked || (ring && car.slice_position != (car.position & ~255) &&
+                           ring->forward_closed(car.slice_position, car.slice_half)))
         car.pending_remove = true;
     if (outside || car.lateral < -0xc8000 || car.lateral > 0xc8000) car.pending_remove = true;
     if (car.kind & 1) return;
@@ -1071,6 +1096,7 @@ void TrafficSystem::place_crossing(const IntersectionController& c, int signal, 
         car.zone_end = c.end_q8;
         car.zone_lanes = c.lanes;
         car.heading = kind == 1 ? 0x400000 : -0x400000;
+        place_car_motion(car, route);
         car.active = true;
         //0044e58c validates the newly constructed crossing car immediately,
         //before it has a scheduled think or movement. Invalid placements
@@ -1338,7 +1364,7 @@ void TrafficSystem::step_timers(const std::vector<RouteSample>& route, int32_t f
         const int count = traffic_lane_count(sample_at(spawn).path.left_q8);
         if (count > 0) {
             const int8_t lane = int8_t(-1 - int32_t(random() % uint32_t(count)));
-            if (spawn_enabled_) place(2, lane, sample_at(spawn), spawn, random);
+            if (spawn_enabled_) place(2, lane, sample_at(spawn), spawn, random, route);
         }
         timers_.oncoming += timers_.oncoming_reload;
     }
@@ -1350,7 +1376,7 @@ void TrafficSystem::step_timers(const std::vector<RouteSample>& route, int32_t f
         const int count = traffic_lane_count(sample_at(spawn).path.right_q8); // sub-slice +0x2c
         if (count > 0) {
             const int8_t lane = int8_t(random() % uint32_t(count));
-            if (spawn_enabled_) place(0, lane, sample_at(spawn), spawn, random);
+            if (spawn_enabled_) place(0, lane, sample_at(spawn), spawn, random, route);
         }
         timers_.behind += timers_.other_reload;
     } else if (timers_.other_reload * 2 < timers_.behind)
@@ -1364,7 +1390,7 @@ void TrafficSystem::step_timers(const std::vector<RouteSample>& route, int32_t f
         const int count = traffic_lane_count(sample_at(spawn).path.right_q8);
         if (count > 0) {
             const int8_t lane = int8_t(random() % uint32_t(count));
-            if (spawn_enabled_) place(0, lane, sample_at(spawn), spawn, random);
+            if (spawn_enabled_) place(0, lane, sample_at(spawn), spawn, random, route);
         }
         timers_.ahead -= timers_.other_reload;
     } else {
@@ -1421,6 +1447,9 @@ std::optional<DrawNode> traffic_car_node(const Vehicle& vehicle, const TrafficCa
     projection.road_y = a.world_y;
     projection.far_y = b.world_y;
     projection.lateral = orientation.lateral_q8 / 256;
+    //446830 uses the shared actor projector, including collision lift and
+    //allocation ground. Saved L5 frame1080: height6147 contributes24 units.
+    projection.ground = (car.motion.i32(0x20) >> 8) + car.motion.i32(0x24);
     projection.depth = near.depth;
     projection.fraction = uint8_t(pos_q8);
     projection.size = 0x500;

@@ -1,5 +1,19 @@
 # Binary evidence and next work
 
+## December 6, 2026 - further active-field recovered behavior
+
+Working E:/RR executable evidence:
+
+-0040ae28..0040ae67 boosts positive acceleration after clutch, not residual negative throttle or braking.004095d0/0040ac70 selects attack state immediately;004347ea..004347f7 can test a retained hit descriptor in that same think.004383bb..004383c5 repeats sorting only after separation sets004977b4 (cleared4368f8,set4373dd).
+-004389d3..00438a01 initializes placement on EVERY allocation:height+20=0,ground+24 from439b10,fresh previous placement and zero projection/orientation.004387a0 deliberately retains velocity+108/+10c. Native car reuse omitted placement, retaining an old lift6147.
+-0044e710 lane checks follow fixed physical+8/+18 links; lateral branch selection belongs to movement. Half displacement0x164 within0x2f8slots.00454f8b..00454f97 self-links the opposite arm's backward links at merge reentry. Stopped14728 car32a8138 retains pointer4926008,+18=self,last=tick+100,next retains normal60tick interval. Events must follow that retained pointer rather than actual distance.
+-0044a020/0044a070 lanes use each scanned object's cached sub-slice+cc. Pedestrian and traffic obstacle scans cannot substitute the player's flattened centre.00408d12..00408d2d uses scanned HALF road edges, independently of its bike.
+-Original cop unlink retains cached neighbour/target words until replanning: stopped13429 and accepted21178 prove proactive clearing is wrong. Native retired images keep handles readable; schema7 also preserves mutable police personality, previous movers and cycle. This establishes measured handle lifetimes, not arbitrary freed-pool reuse parity.
+-First-draw BORR lookup0044b730..0044b75a uses the then-resident family. Saved scene23520/tick23981 sample2952:BORR66,base458,count1,flags4002,box[-11776,-65024,16896,0],ptr0332f490;same23857/24104. Resident203 box offset114560 matches. Native cached194 offset126168 during construction; later203 overwrote that offset with zeros, making a bogus point contact23986. Resolve on first draw and retry missing resources, then retain actual frame identity.
+-Traffic draw446830 uses shared actor projection. Saved frame1080/tick931 car03437b88:height6147,ground0. Its24world-unit lift times scale2013 equals48312Q16 units, exactly the missing vertical offset. Traffic projection includes (motion+20>>8)+motion+24.
+
+Local evidence:build/car-allocation-original.asm,object-allocation-original.asm,neighbour-scan-original.asm,replan-neighbours-original.asm,road-links-original.asm,static-sweep-original.asm,static-box-load-tail-original.asm,car-draw-original.asm,actor-project-original.asm,pch-static-family-source.log. Disc-derived data stays local. Remaining node-list and actor-rotation mismatches are recorded in VERIFICATION.md.
+
 ## November 29, 2026 - physical branch identity for riders and traffic
 
 Working E:/RR/ROADRASH.EXE, SHA256

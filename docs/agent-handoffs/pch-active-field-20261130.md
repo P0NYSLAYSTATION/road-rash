@@ -1,0 +1,80 @@
+# Active Pacific Highway capture, November30
+
+Baseline62ef4e9 on port/plan33b-windows. Owner allowed captures again, then objected to the driver weaving/slowing to fight police. Continue the original branch-teleport/parity task; no questions. All races/captures displayed level5. Do not use a reference install or copied game: exact E:/RR/ROADRASH.EXE and its working AWEMAN32.DLL only. Standing build/commit/push/release authorization persists. Do not run the installer.
+
+## Capture and driver
+
+New oracle drive mode6 (existing4/5 preserved) adds faster forward-lane driving and ordinary boost input when police are near. The initial evasive lane latch was a mistake: it triggered the drift limiter's braking. Removed ALL cop-specific steering. Initially removed kicking too; owner correctly questioned that, so restored opportunistic kicking within3samples/180world units WITHOUT course or speed changes. New RR_ORACLE_END_SAMPLE stops the capture after a target, without changing simulation state. Mode6 currently targets10000 straight/6000 curves, normal lateral-drift guard2500; mode5 remains unchanged.
+
+The first run used old mode6 with weaving and was stopped when the owner objected. Parent capture helper restored AWEMAN32.DLL; SHA256 ca7f2f65bf6d1550857556a27d65d4f44d7a6ca14c2be89b7c0f9affb6a47022 verified afterward. No original process remains owned. Command script build/capture-pch-active-branches.py uses originalcourse5/CANYN, level5, seed1, full field, targetsample3425, max50000ticks, stop on terminal outcome, sparse120-frame numerical scenes/no raster pixels. Helper oracle/build-windows-branch-driver/AWEMAN32.DLL must be rebuilt before another run because its loaded version still had the removed evasive logic.
+
+Stopped run: analysis/oracle/failed-captures/capture-70582665f7844417b1d78e2c311f9125/partial.tsv. Failure is intentional process stop, NOT an accepted completed capture. Runtime helper currently archives only partial.tsv/failure.json on interruption; scene companions were not retained. build/pch-active-prefix-diagnostic.tsv is a DERIVED12000-completed-tick diagnostic prefix copied while recording, with a synthetic end delimiter for parser use. Never call it an accepted full capture or finished race. No player state imported/reanchored.
+
+## Recovered simulation issues
+
+1. First5000 diagnostic ticks matched. At6099, boost activation multiplied residual negative throttle in the port (-73 vs original-53). Original40ae28..40ae67 multiplies only positive throttle while clutch is engaged, not braking or a negative throttle recovering toward acceleration. Fixed the rider_think boost guard. tests/race_test.cpp signed_nitro_throttle adds level5 negative-throttle and combined brake/accelerate cases; regression passed. Prefix then matched through7706.
+2. At7707 the player missed a repeated kick hit, losing one RNG draw and the original backhand300speed transfer. Original4095d0/40ac70 selects the new attack immediately, then4347ea..4347f7 tests its retained descriptor in the same think. Native fight() returned on attack start and deferred selection until advance_ride_animation. Moved player selection/hit test into attack setup, removed deferred duplicate selection. Prefix then matched through8080. No reach thresholds or recorded fields changed.
+3. At8081 the original player-half/cop poses match as a set, but their scheduler walk order differs. Do NOT silently remap identities. Original4383bb..4383c5 resorts after contacts only if4368f0 returns DAT004977b4. That flag is cleared at4368f8 and set ONLY at the end of separate(),4373dd. Native always resorted after contacts. Implemented transient contact_resort_ flag in Race, set at end of separate and cleared at start of collide_riders; both countdown and live race condition the second sort on it. Verification pending the current rebuild.
+
+Diagnostic logs: build/pch-active-12000-diagnostic.log (6099), build/pch-nitro-prefix-replay.log (7707), build/pch-combat-prefix-replay.log (8081), build/pch-combat-7707.log, build/pch-active-8081.log. Original disassembly snippets: build/nitro-think-original.asm, build/fight-hit-original.asm, build/schedule-sort-original.asm, build/schedule-pass-original.asm, build/contact-pass-original.asm.
+
+## Current work and next action
+
+Changed: oracle/aweman_proxy.c, src/race.cpp, src/race.hpp, tests/race_test.cpp, this handoff. No commit/push/release yet. Build helper build/build-branch-origin.ps1 compiles affected game/tests. Current rebuild includes header change contact_resort_; monitor its session/log. Next rerun oracle-sim-test --driver=human build/pch-active-prefix-diagnostic.tsv E:/RR. Resolve failures, then run existing relevant level5 gates, rebuild the new oracle helper and start a fresh ordinary-driving capture (unique scenario/output to avoid overwriting evidence). Keep kicking, no evasive police lane changes. New run should reach both branches; firstsplit1402, firstmerge1702/1722, secondsplit3055/3075, secondmerge3355/3375. Stop after3425.
+
+Do not claim the stopped run provides completed full-field branch acceptance. Do not publish before affected checks pass. Release next version1.1.38 from Windows branch, using the existing asset-free installer workflow. Latest release1.1.37 was built from62ef4e9; publisher template build/publish_v1137.py. Its prior verification report does NOT cover this new source.
+
+
+## November30 continuation: ordinary driver and active branch recording
+
+The owner clarified that stopping cop-specific weaving/braking was not permission to stop parity work. Opportunistic kicking remains in mode6. The new capture completed through both branches: analysis/oracle/canyn-l5-forward-branches-20261130.tsv, 28218 contiguous human ticks, seed1, receipt complete=true, race_finished=false (intentional sample3425 stop). Trace SHA2568317487fefe503dc296b41052b9f80a7ba9e1bd8b0b39d2f66e7032d3b352e8a. Receipt records working AWEMAN restoration. No new desktop captures during this continuation.
+
+Build helper initially stopped at a CMake developer warning under Windows PowerShell; a second attempt exposed malformed inherited GIT_CONFIG_* variables. Local build helper now clears those variables, logs compiler output, and preserves the actual exit code. Subsequent affected builds succeeded. No automatic approval rejection occurred.
+
+New fixes in progress:
+- contact_car_nodes lacked the retained car slice/half already used by other car adapters. It now initializes and saves those fields around separation.
+- Fresh active capture first failed10482: traffic lane lookahead used cross_slice lateral branch selection. Original0044e710 reads fixed +8/+18 physical links. Added default backward_slice and removed lateral choice from lane probing; synthetic fork traffic regression passed.
+- field_replay's adjacent pointer assertion incorrectly assumed a same-half stride everywhere. Physical halves differ by0x164 within0x2f8 slots. It now compares exact predicted half-transition displacement (no waived pointer fields).
+- New original11377 proves retained half1 backward link/lanes survive adjacent half0 reconstruction. Keep retained same-node half1 link rather than using current count1 to alias half0; slice_lanes now reads the retained half's own lane words.
+- Stopped diagnostic12952 was NOT a resource availability failure: loaded=true,has0=false,has5=true,player369439,trigger356259. Flat player route misclassified an oncoming car at360396/lateral-32000 as lane-2. pedestrian_lane now reads retained centre; road-clear uses original sorted mixed-object walk and physical masks/centres. This cleared12952 and advanced that diagnostic to13012.
+- At stopped diagnostic13012, an original +8 remains half0 across ring wrap; inference wrongly selected half1 because target slot still contained an older dual generation. Added adjacency-generation guard for forward default and movement branch selection. Latest build is ongoing; replay validation pending.
+
+Original working EXE disassembly: build/ped-road-clear-original.asm (441500), build/lane-scan-original.asm (44a020/44a070), build/scan-direction-original.asm (449e60), build/road-slots-original.asm (4551c0), build/road-links-original.asm (454c80).
+
+Latest pre-generation-guard focused gates: build/pch-retained-links-gates.log7/7PASS. Do not present those as verification of subsequent edits. Fresh replay build/pch-forward-retained-links-replay.log stopped11377 lane alias; stopped diagnostic build/pch-stopped-ped-fixed-replay.log stopped13012 pointer. These are known failures being fixed, not accepted parity.
+
+Additional changed files: src/race_pedestrians.cpp,src/track_ring.hpp,src/traffic.cpp,tests/traffic_test.cpp,tests/field_replay.hpp. All remain uncommitted on Windows branch. Next: finish current build, rerun both offline traces without reanchor, fix first real failure, then focused gates and sparse render comparison. No installer execution. No release published from incomplete current changes.
+
+
+## December6 offline continuation
+
+The owner's November30 instruction forbids further captures. No capture was launched after that instruction. A new car-motion helper/source was prepared and built before it, but never run; build/capture-pch-car-motion.py must NOT be launched without renewed capture permission. Continue saved-recording analysis and source fixes. Latest continuation explicitly asked to keep working.
+
+Additional recovered/fixed issues after the previous note:
+- Native contact_car_nodes now preserves traffic physical slice references around separation.
+- Actual original004389d3..00438a01 sets allocation height0, fresh ground and current/previous placement words on EVERY car allocation. Native pool reuse retained a previously lifted car's height6147. Added place_car_motion for ordinary/crossing cars, reused the terrain allocation-ground callback, and extended existing pool-reuse regression (height/ground reset but retained+108 velocity). This cleared the accepted trace's missing player-car contact/RNG draw at14604; traffic regression passed.
+- Original408cd0 uses the scanned HALF's slice edges. Native checked its bike. Corrected independently; the diagnostic13429 failure was instead proactive pointer cleanup on cop deletion.
+- Cop deletion must retain cached neighbour and target words. First retaining neighbours cleared13429; retaining target/overtake handles with an actual retired-cop image cleared accepted21178. Target reads now use referenced_rider; retired image is a zero/one-element vector, giving deep value copies without bloating every Race on stack. Initial optional<Rider> caused race-test stack overflow0xc00000fd, corrected by heap-backed vector; direct race-test now0failures (build/pch-race-heap-regression.log).
+- Snapshot schema7 includes retired cop image and mutable police personality/previous objects/cycle. Previous codec omitted those police fields. Latest schema7 changes still need final focused gate and specific lifetime/snapshot coverage.
+- Traffic obstacle lane scan now uses retained physical centres; this cleared stopped diagnostic13851 and advanced it to14728.
+
+Last completed accepted-capture numerical replay: build/pch-forward-retired-cop-replay.log matches through23985, then RNG diverges23986 (native extra scenery contact) at cop-half sample2952. Original randlog has only408242/408258, native adds a contact nudge. The stopped diagnostic now fails14728: original oncoming car32a8138 has backward link self and last=tick+100, native lacks reverse self-closure/removal. Build/pch-stopped-retired-cop-replay.log. Do not waive either failure.
+
+Scenery evidence: saved original scene23520 at tick23981 has sample2952 BORR66 base458, box[-11776,-65024,16896,0],flags4002,count1,source ptr0332f490; same at23857 and24104. Its current family203 has that box at offset114560. Native cached family194 at slice creation, box offset126168; after family203 overwrites the slot, that OLD offset reads zeros, causing a bogus point collider. Evidence build/pch-static-family-source.log: source194 history ends194,203; resident203 rectangle exactly matches original saved memory. Original44b730..44b75a resolves RRAN frame2 on first DRAW, not road construction. Implemented resident-family first-draw frame binding through CourseScene::family_static_frame, Race::ResidentStaticFrames, RaceSetup callback and apply_static_boxes; missing frames retry. Current build session21318 pending; numerical replays/regressions not yet run on this change. Temporary CourseScene diagnostic removed after evidence was collected.
+
+Sparse rendering remains independently mismatched at tick62/frame240 (build/pch-forward-camera-scene.log); exact camera position/x/height/half match, but an actor/prop quad differs. No all-frame visual analysis used. Do not claim full rendering parity.
+
+Immediate next: finish session21318 build; rerun accepted28218tick replay and stopped16893tick diagnostic; fix first failure. For stopped14728, original oncoming car at419791 has +18=self, pointer4926008 (physical sample1641), marklast14828 but normalnext14788. Native only models forward_closed. Original454f8b..454f97 writes discarded backward links self when merge window reenters two physical halves; investigate front single->dual merge-window boundary, not just back-walker collapse. A back_closed bit per retained physical half, serialized in schema7, likely required. Check original assembly build/road-links-original.asm and preserve halves across common0 rebuilds.
+
+Builds remain authorized by the owner's explicit conversation-wide build permission. Latest tool request succeeds; do not report the old usage-limit auto-review failure as current. No new commits/push/releases yet. Current modified code extends into src/course_scene.cpp/.hpp,src/race_setup.cpp,src/net/snapshot_state.cpp plus prior files. Do not publish incomplete unverified work; next installer version1.1.38 on port/plan33b-windows only; never execute installer.
+
+
+## December6 validated progress release preparation
+
+First-draw resident-family binding cleared23986. Accepted active replay now first fails24666 on two extra zero-draw roadside nodes at782080/782256; log build/pch-forward-back-links-replay.log. No fields waived. Backward self-link support is now implemented/serialized, including discarded merge-arm stops, tracker stops, car removal and retained pointer event selection. Synthetic opposite-arm self-link/continuing-arm link assertions pass (build/pch-back-link-ring-regression2.log). The stopped derived diagnostic now passes ALL16893ticks (build/pch-stopped-back-event-replay.log), still diagnostic-only/accepted=false.
+
+Traffic sprite height omission proven at saved scene1080/tick931: car03437b88 height6147,ground0;24*2013=48312Q16 exactly matches vertical error. traffic_car_node now includes it. Raw sparse scene replay advances to1054/frame1200, now a rotated actor quad mismatch (build/pch-forward-car-height-scene.log). Earlier --render-presentation first fails62 while raw scene matched there; investigate optional opponent extrapolation versus original raw poses. Do not assert rendering parity.
+
+Final current focused gate build/pch-progress-regression-gates.log:7/7pass,0skips,exit0. Includes new real CANYN level5 cop lifetime test: normal scheduler retires cop, cached handles remain, schema7 round-trips the retained image/personality/cycle, next cop allocation/RNG produces identical encoded state. Retired storage is a zero/one-element vector (deep value copy, avoids stack overflow). Current source hash receipt build/pch-progress-verification.json separates passed gate from failed full-capture/render comparisons. Shared CURRENT_STATUS/PROGRESS/VERIFICATION/REVERSE_ENGINEERING now updated.
+
+Next authorized step: commit/push completed fixes on port/plan33b-windows, build clean installer1.1.38, publish accurate progress release WITHOUT executing installer; continue two extra second-split nodes24666 and actor rotation1054 using saved data. No captures permitted. No new branch/worktree.

@@ -123,7 +123,7 @@ struct SnapshotStateCodec {
         auto window=[&](auto& v){a(v.active,v.dx_sep,v.x_sep,v.threshold);if(v.active>1)throw std::runtime_error("Invalid window half");for(auto& h:v.halves)half(h);};
         if(a.reading){for(uint32_t i=0;i<windows;++i){uint32_t key=0;a(key);if(!ring.course_->nodes.contains(key)||ring.windows_->contains(key))throw std::runtime_error("Invalid ring window key");window((*ring.windows_)[key]);}}
         else for(auto& [key,v]:*ring.windows_){auto k=key;a(k);window(v);}
-        for(auto& v:ring.shoulders_)a(v.position,v.count,v.active,v.closed,v.countdown,v.bands,v.statics,v.raw_ground,v.motion_valid,v.edges,v.lanes,v.location,v.motion,v.roadway_masks,v.offsets,v.samples);
+        for(auto& v:ring.shoulders_)a(v.position,v.count,v.active,v.closed,v.back_closed,v.countdown,v.bands,v.statics,v.raw_ground,v.motion_valid,v.edges,v.lanes,v.location,v.motion,v.roadway_masks,v.offsets,v.samples);
         auto ref=[&](auto& v){a(v.slot,v.half);if(v.slot>=128||v.half>1)throw std::runtime_error("Invalid tracker slice");};
         for(auto& v:ring.trackers_){a(v.active,v.kind,v.position);ref(v.slice);if(v.kind>1)throw std::runtime_error("Invalid tracker kind");}
         for(auto& list:ring.tracker_lists_){a.vector(list,4);for(auto index:list)if(index>=4)throw std::runtime_error("Invalid tracker index");}
@@ -144,7 +144,7 @@ struct SnapshotStateCodec {
     }
     static void state(Archive& a,RaceState& copy){
         auto& r=*copy.race;
-        uint32_t schema=6;a(schema);if(schema!=6)throw std::runtime_error("Unknown snapshot schema");
+        uint32_t schema=7;a(schema);if(schema!=7)throw std::runtime_error("Unknown snapshot schema");
         a(r.countdown_started_,r.pace_band_tick_,r.actor_seat_,r.controls_,r.slot_ac_,r.box_draw_pending_,r.box_draw_camera_);
         a.vector(r.schedule_,32);
         uint32_t ground_count=uint32_t(r.ground_.size());a(ground_count);
@@ -155,7 +155,10 @@ struct SnapshotStateCodec {
         }
         a(r.ticks_,r.seed_,r.rng_draw_count_,r.roadside_order_,r.nitro_charges_,r.busted_,r.cop_removal_pending_,r.handicap_,r.handicap_tick_,r.spawn_order_,r.camera_heading_,r.camera_x_,r.camera_height_,r.camera_lift_,r.camera_back_,r.previous_camera_position_,r.seat_back_,r.seat_previous_,r.seat_heading_,r.seat_moved_);
         for(auto& n:r.roadside_nodes_)a(n.active,n.pending_remove,n.position,n.lateral,n.next_tick,n.last_tick,n.route,n.order);
-        a.vector(r.riders_,16);a.vector(r.sound_events_,64);
+        a.vector(r.riders_,16);a.vector(r.retired_cop_,1);a.vector(r.sound_events_,64);
+        bool have_police=r.police_.has_value();a(have_police);
+        if(have_police!=r.police_.has_value())throw std::runtime_error("Police configuration mismatch");
+        if(have_police)a(r.police_->config.personality,r.police_->previous_objects,r.police_->cycle);
         a.vector(r.car_scan_keys_,128);a.vector(r.ped_scan_keys_,120);
         auto scans=[&](auto& list){
             uint32_t count=uint32_t(list.size());a(count);if(count>512)throw std::runtime_error("Invalid scan count");if(a.reading)list.resize(count);

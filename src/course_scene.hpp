@@ -82,6 +82,7 @@ class CourseScene {
     // billboard category 4 frame 0), as 0x0044b630 resolves it.
     const AnimationFrame* static_frame(uint32_t section, uint32_t local, uint8_t selector,
                                        bool billboard) const;
+    const AnimationFrame* family_static_frame(uint16_t family, uint8_t selector, bool billboard) const;
     std::vector<std::array<int32_t, 4>> static_collision_boxes(
         const AnimationFrame&, const std::vector<uint16_t>& family_history) const;
     // DZHR actor records placed on this sample (place_dzhr), in original order.
@@ -124,6 +125,7 @@ class CourseScene {
     std::vector<std::vector<std::array<uint8_t, 2>>> undrawn_selectors_;
     std::map<std::pair<uint32_t, uint32_t>, TerrainSlice> base_saved_; // originals of ring-written samples
     std::vector<std::vector<std::array<uint16_t, 4>>> family_slots_;
+    const AnimationFrame* family_object_frame(uint16_t, const SceneryObject&) const;
     mutable std::optional<std::array<uint16_t,4>> render_families_;
     uint16_t render_family(uint32_t section,uint32_t local,uint8_t selector) const {
         return render_families_?(*render_families_)[selector>>6]:family_slots_.at(section).at(local)[selector>>6];

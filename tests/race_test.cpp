@@ -62,6 +62,59 @@ static rr::PhysicsTables tables() {
     return t;
 }
 
+static int signed_nitro_throttle(const rr::PhysicsTables& t, const rr::BikeSpec& spec) {
+    int failures = 0;
+    for (bool braking : {false, true}) {
+        auto boosted = std::make_unique<rr::Race>(straight(400), straight(400), t, spec, 90,
+                                                 std::vector<rr::Opponent>{}, 4);
+        auto normal = std::make_unique<rr::Race>(straight(400), straight(400), t, spec, 90,
+                                                std::vector<rr::Opponent>{}, 4);
+        for (auto* race : {boosted.get(), normal.get()}) {
+            race->riders()[0].bike.i32(0x240) = -16000;
+            race->riders()[0].bike.i32(0xec) = 3000;
+            race->riders()[0].bike.u8(0x244) = 0;
+        }
+        const uint32_t controls = rr::control_accelerate | (braking ? rr::control_brake : 0);
+        boosted->step(controls | rr::control_nitro);
+        normal->step(controls);
+        if ((boosted->bike().u8(0xc0) & 0x20) == 0 || boosted->bike().i32(0x114) >= 0 ||
+            boosted->bike().i32(0x114) != normal->bike().i32(0x114)) {
+            std::cerr << "FAIL negative throttle/brake force is unchanged by boost activation\n";
+            ++failures;
+        }
+    }
+    return failures;
+}
+
+static int retained_repeat_hit(const rr::PhysicsTables& t, const rr::BikeSpec& spec,
+                               const std::vector<uint8_t>& exe, const rr::Assets& assets) {
+    rr::ActorAnimationLibrary bank(exe, assets.read("DATA/GLOBAL.RSC"));
+    const auto codes = rr::read_attack_codes(exe);
+    rr::Opponent opponent{spec, 90, 0, 0, 0, 1};
+    auto duel = std::make_unique<rr::Race>(straight(400), straight(400), t, spec, 90,
+                                         std::vector<rr::Opponent>{opponent}, 4);
+    duel->set_ride_library(&bank, &codes);
+    auto& player = duel->riders()[0];
+    auto& victim = duel->riders()[1];
+    victim.frozen = victim.half_frozen = true;
+    player.bike.i32(0x28) = 0; victim.bike.i32(0x28) = 18000;
+    victim.bike.i32(0x1c) = player.bike.i32(0x1c);
+    duel->set_live_schedule(true);
+    const int8_t kick = codes[1][0][3];
+    bank.playback[0].at(size_t(kick))->at(0).flags |= 0x600000;
+    player.ride_animation.animation = -1;
+    player.ride_animation.frame = 0;
+    player.ride_animation.selected = std::array<int8_t,2>{kick,0};
+    player.attack.timer = 25; player.attack.fired = true;
+    const int32_t before = victim.stamina.current;
+    duel->step(rr::control_kick);
+    if (victim.stamina.current >= before) {
+        std::cerr << "FAIL repeated swing tests the retained hit descriptor in its first think\n";
+        return 1;
+    }
+    return 0;
+}
+
 static int physical_wall_origin(const rr::PhysicsTables& t, const rr::BikeSpec& spec) {
     int failures = 0;
     auto check = [&](bool value, const char* message) {
@@ -234,6 +287,7 @@ static int run_tests() {
     }
 
     failures += physical_wall_origin(t, spec);
+    failures += signed_nitro_throttle(t, spec);
 
     uint32_t last = race.position();
     bool monotonic = true;
@@ -1241,6 +1295,7 @@ static int run_tests() {
     if (std::filesystem::exists(game + "/ROADRASH.EXE")) {
         rr::Assets assets(game);
         const auto exe = assets.read("ROADRASH.EXE");
+        failures += retained_repeat_hit(t, spec, exe, assets);
         // The original combat gate is descriptor flags OR frame2. Exercise
         // both event sources independently, including the relationship write.
         for (int event = 0; event < 3; ++event) {

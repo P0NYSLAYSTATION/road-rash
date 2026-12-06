@@ -598,6 +598,8 @@ class Race {
                                                              uint8_t selector, bool billboard)>;
     void set_road_separation_limits(const std::array<int32_t, 32>& limits) { road_separation_limits_ = limits; }
     void set_static_frames(StaticFrames frames);
+    using ResidentStaticFrames = std::function<const AnimationFrame*(uint16_t, uint8_t, bool)>;
+    void set_resident_static_frames(ResidentStaticFrames frames) { resident_static_frames_ = std::move(frames); }
     using StaticBoxes = std::function<std::vector<std::array<int32_t, 4>>(
         const AnimationFrame&, const std::vector<uint16_t>&)>;
     void set_static_boxes(StaticBoxes boxes) { static_boxes_ = std::move(boxes); }
@@ -718,6 +720,7 @@ class Race {
     bool live_schedule_ = false;
     mutable std::vector<ScheduleNode> schedule_;
     void update_halves();  // rider-half mirror and standings (0x004060b0 tail)
+    bool contact_resort_ = false; // transient004977b4, reset for each contact pass
     void collide_riders(); // 0x004368f0 list walk: bikes, pedestrians, hazard gate
     void contact_rider_pedestrian(Rider&, Pedestrian&, bool rider_outer);
     void contact_half_pedestrian(Rider&, Pedestrian&, bool half_outer);
@@ -851,6 +854,12 @@ class Race {
         uint8_t cycle = 0;
     };
     std::optional<PoliceSetup> police_;
+    //Unlinking returns the original cop's storage to its pool; cached
+    //brain handles can still read that image until they are replanned.
+    //A one-element vector keeps Race small and gives snapshots deep value copies.
+    std::vector<Rider> retired_cop_;
+    Rider& referenced_rider(int index);
+    const Rider& referenced_rider(int index) const;
     bool busted_ = false;
     bool cop_removal_pending_ = false;
     void police_think(Rider& player);        // 0x00407f30 arrest + periodic spawn (owner 0)
@@ -948,6 +957,7 @@ class Race {
     uint32_t slice_ac(int road, size_t sample) const { return slot_ac_[size_t(road)][sample & 127]; }
     CowVector<StaticSlice> statics_[2]; // physical halves with a ring; copy-on-write for snapshots
     StaticFrames static_frames_;
+    ResidentStaticFrames resident_static_frames_;
     StaticBoxes static_boxes_;
     std::vector<std::array<int32_t, 4>> resolved_static_boxes(const AnimationFrame&, uint8_t selector) const;
     std::optional<std::array<int32_t, 32>> road_separation_limits_;

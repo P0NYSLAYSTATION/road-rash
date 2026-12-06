@@ -290,7 +290,7 @@ class TrafficSystem {
     void step_timers(const std::vector<RouteSample>& route, int32_t front_q8, int32_t back_q8,
                      int32_t distance_moved, const std::function<uint32_t()>& random);
     bool place(uint8_t kind, int8_t lane, const RouteSample& at, int32_t spawn_q8,
-               const std::function<uint32_t()>& random);
+               const std::function<uint32_t()>& random, const std::vector<RouteSample>& route);
     void move(TrafficCar&, const std::vector<RouteSample>& route, int32_t camera_q8, int32_t front_q8,
               int32_t back_q8, int32_t player_q8, int32_t player_lateral,
               const std::function<uint32_t()>& random);
@@ -342,6 +342,7 @@ class TrafficSystem {
     std::function<const TrackRing*(int32_t)> ring_source_;
     std::array<std::array<int32_t, 6>, 4> kind_templates_{};
     void init_car(Bike& body, int kind) const;
+    void place_car_motion(TrafficCar&, const std::vector<RouteSample>&) const;
     uint8_t sprite_size_ = 10;
     // Plan 34 C3.
     bool net_ = false;

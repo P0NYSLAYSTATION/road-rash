@@ -118,11 +118,14 @@ class TrackRing {
     }
     std::optional<std::array<int32_t, 2>> slice_lanes(int32_t position, uint8_t half) const {
         const auto& s = shoulders_[size_t((uint32_t(position) >> 8) & 127)];
-        if (!s.count) return std::nullopt;
-        return s.lanes[s.count == 1 ? 0 : half]; // right, left Q8 lane words
+        if (!(s.motion_valid & (1u << half))) return std::nullopt;
+        return s.lanes[half]; // retained physical half's right, left Q8 words
     }
     bool forward_closed(int32_t position, uint8_t half) const {
         return (shoulders_[size_t((uint32_t(position) >> 8) & 127)].closed & (1u << half)) != 0;
+    }
+    bool backward_closed(int32_t position, uint8_t half) const {
+        return (shoulders_[size_t((uint32_t(position) >> 8) & 127)].back_closed & (1u << half)) != 0;
     }
     std::optional<RingStatics> render_statics(int32_t position, uint8_t half) const {
         const auto& cell=shoulders_[size_t((uint32_t(position)>>8)&127)];
@@ -165,8 +168,15 @@ class TrackRing {
         if (from.closed & (1u << half)) return {position, half};
         const int32_t next = position + 256;
         const auto& to = shoulders_[size_t((uint32_t(next) >> 8) & 127)];
-        uint8_t target = to.count == 1 ? uint8_t(0) : half;
-        if (from.count == 1 && to.count == 2) {
+        //A common-half0 rebuild leaves an older half1 and its links
+        //resident. Do not redirect that retained arm merely because the
+        //newly built slot is now single-road.
+        const bool retained_arm = half == 1 && (from.motion_valid & 2) && (to.motion_valid & 2) &&
+                                  from.samples[1].node == to.samples[1].node &&
+                                  (from.count == 1 || (to.position & ~255) != ((from.position + 256) & ~255));
+        uint8_t target = to.count == 1 && !retained_arm ? uint8_t(0) : half;
+        if (from.count == 1 && to.count == 2 &&
+            (to.position & ~255) == ((from.position + 256) & ~255)) {
             // At merge-window reentry the continuing single road can be
             // either physical half. The common slot always lives at half0;
             // carrying that number forward can jump onto the other arm.
@@ -175,15 +185,39 @@ class TrackRing {
         }
         return {next, target};
     }
+    //Default +18 link. The alternative +1c can select the other arm
+    //during movement; lane lookahead reads this link without lateral choice.
+    std::pair<int32_t, uint8_t> backward_slice(int32_t position, uint8_t half) const {
+        if (backward_closed(position,half)) return {position,half};
+        const int32_t previous = position - 256;
+        const auto& from = shoulders_[size_t((uint32_t(position) >> 8) & 127)];
+        const auto& to = shoulders_[size_t((uint32_t(previous) >> 8) & 127)];
+        //A common-half0 rebuild leaves an older half1 and its links
+        //resident. Do not redirect that retained arm merely because the
+        //newly built slot is now single-road.
+        const bool retained_arm = half == 1 && (from.motion_valid & 2) && (to.motion_valid & 2) &&
+                                  from.samples[1].node == to.samples[1].node &&
+                                  (from.count == 1 || (to.position & ~255) != ((from.position + -256) & ~255));
+        uint8_t target = to.count == 1 && !retained_arm ? uint8_t(0) : half;
+        if (from.count == 1 && to.count == 2) {
+            const uint32_t node = from.samples[0].node;
+            target = uint8_t(to.samples[1].node == node && to.samples[0].node != node);
+        }
+        return {previous, target};
+    }
     std::pair<int32_t, uint8_t> cross_slice(int32_t position, uint8_t half,
                                            bool forward, int32_t lateral_q8) const {
         auto next = forward ? forward_slice(position, half)
-                            : std::pair<int32_t,uint8_t>{position - 256, half};
+                            : backward_slice(position, half);
         if (next.first == position) return next;
         const auto& from = shoulders_[size_t((uint32_t(position) >> 8) & 127)];
         const auto& to = shoulders_[size_t((uint32_t(next.first) >> 8) & 127)];
-        if (to.count == 1) next.second = 0;
-        else if (to.count == 2 && from.count == 1) {
+        const bool retained_arm = half == 1 && (from.motion_valid & 2) && (to.motion_valid & 2) &&
+                                  from.samples[1].node == to.samples[1].node &&
+                                  (from.count == 1 || (to.position & ~255) != ((from.position + (forward ? 256 : -256)) & ~255));
+        if (to.count == 1 && !retained_arm) next.second = 0;
+        else if (to.count == 2 && from.count == 1 &&
+                 (to.position & ~255) == ((from.position + (forward ? 256 : -256)) & ~255)) {
             const uint32_t node = from.samples[0].node;
             if (to.samples[0].node == node) next.second = 0;
             else if (to.samples[1].node == node) next.second = 1;
@@ -313,6 +347,7 @@ class TrackRing {
         uint8_t count = 0;
         uint8_t active = 0; // original selected-half build order
         uint8_t closed = 0;
+        uint8_t back_closed = 0;
         int8_t countdown = 0;
         std::array<int8_t,2> bands{4,4}; // original row+1f/+20
         std::array<RingStatics,2> statics{}; //same live placements used by collision

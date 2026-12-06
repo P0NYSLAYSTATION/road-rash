@@ -278,9 +278,18 @@ static void test_recycled_pool_order() {
     cars[0].position = 100;
     cars[1].position = 200;
     cars[0].pending_remove = cars[1].pending_remove = true;
+    cars[1].motion.i32(0x20) = 6147;
+    cars[1].motion.i32(0x24) = 71;
+    cars[1].motion.i32(0x108) = 98765;
+    system.set_signal_ground([](const auto&,int32_t,int32_t,uint8_t) { return 17; });
     system.step(route, 120 * 256, 200 * 256, 100, 120 * 256, 0, [] { return 1u; }, 1);
     if (!cars[1].active || cars[1].serial != 1)
         throw std::runtime_error("car pool must reuse the last returned slot, not the first inactive");
+    const auto& motion = cars[1].motion;
+    if (motion.i32(0x20) != 0 || motion.i32(0x34) != 0 || motion.i32(0x24) != 17 ||
+        motion.i32(0x38) != 17 || motion.i32(0x1c) != cars[1].position ||
+        motion.i32(0x28) != cars[1].lateral || motion.i32(0x108) != 98765)
+        throw std::runtime_error("recycled car placement must reset height and ground, preserving retained velocity");
 }
 
 static void test_physical_car_origin() {
@@ -347,6 +356,43 @@ static void test_physical_lane_probe() {
     probe = system.lane_probe(car, canonical, ring.front_q8());
     if (probe.right_q8 != 600 || probe.left_q8 != 700)
         throw std::runtime_error("a stale car slice must expose its rebuilt physical slot lane words");
+}
+
+static void test_fork_lane_links() {
+    rr::Course course;
+    course.root = 20;
+    course.sections.resize(4);
+    for (auto& section : course.sections)
+        section.samples.resize(300, rr::PathSample{0, 0, 500, 500, 512, 768});
+    for (auto& sample : course.sections[1].samples) {
+        sample.right_q8 = 256;
+        sample.left_q8 = 512;
+    }
+    for (auto& sample : course.sections[2].samples) {
+        sample.right_q8 = 512;
+        sample.left_q8 = 0;
+    }
+    course.nodes.emplace(20u, rr::CourseNode{20, 0, 40, 0, 0, 300});
+    rr::CourseNode split{40, 1, 60, 80, 20, 0};
+    split.primary = 1;
+    course.nodes.emplace(40u, split);
+    course.nodes.emplace(60u, rr::CourseNode{60, 0, 100, 40, 1, 300});
+    course.nodes.emplace(80u, rr::CourseNode{80, 0, 100, 40, 2, 300});
+    course.nodes.emplace(100u, rr::CourseNode{100, 2, 60, 80, 120, 0});
+    course.nodes.emplace(120u, rr::CourseNode{120, 0, 140, 100, 3, 300});
+    course.nodes.emplace(140u, rr::CourseNode{140, 4});
+    rr::TrackRing ring(course, 0);
+    ring.setup(250 * 256, [] { return 0u; }, {});
+    rr::VehicleLibrary library(synthetic_container(0));
+    rr::TrafficSystem system(library, synthetic_exe());
+    rr::TrafficCar car;
+    car.position = car.slice_position = 299 * 256;
+    car.slice_half = 0;
+    car.lateral = 1000 * 256; // movement would select the opposite fork
+    const std::vector<rr::RouteSample> canonical(900, lane_sample(512, 768));
+    const auto probe = system.lane_probe(car, canonical, ring.front_q8(), &ring);
+    if (probe.next_right_q8 != 256 || probe.next_left_q8 != 512)
+        throw std::runtime_error("traffic lane links must retain physical half at a fork");
 }
 
 static void test_lane_validity_linked_slots() {
@@ -1638,6 +1684,7 @@ int main() {
         test_lane_validity_stop();
         test_lane_validity_linked_slots();
         test_physical_lane_probe();
+        test_fork_lane_links();
         test_physical_car_origin();
         test_spawn_and_move();
         test_zone_events();

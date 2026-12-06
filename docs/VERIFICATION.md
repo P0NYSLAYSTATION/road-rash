@@ -1,5 +1,17 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 6, 2026 - offline active-field progress gate
+
+All new real-game scenarios use level5; exact original install E:/RR. No new captures after the owner's restriction.
+
+- Build: powershell -NoProfile -ExecutionPolicy Bypass -File build/build-branch-origin.ps1; exit0,log build/branch-origin-build.log. An initial optional<Rider> caused confirmed stack overflow0xc00000fd in race-test; heap-backed deep-copy storage fixed it. build/pch-race-heap-regression.log:0failures.
+- Focused gate: ctest --test-dir build/release -R '^(race|traffic|track_ring|snapshot|snapshot-native|view-state|level5-cliff-render)$' --output-on-failure; exit0,7/7pass,0skips. Log build/pch-progress-regression-gates.log. Includes car reuse, fork links, backward merge self-links and new CANYN level5 cop retirement/snapshot/respawn checks.
+- Stopped diagnostic: oracle-sim-test.exe --driver=human build/pch-active-prefix-diagnostic.tsv E:/RR; exit0,16893ticks identical. Log build/pch-stopped-back-event-replay.log. Derived completed-tick prefix with synthetic end delimiter from an intentionally interrupted recording; diagnostic only, not accepted capture completion.
+- Accepted capture: analysis/oracle/canyn-l5-forward-branches-20261130.tsv,28218contiguous human ticks,seed1,SHA2568317487fefe503dc296b41052b9f80a7ba9e1bd8b0b39d2f66e7032d3b352e8a. Receipt complete=true,race_finished=false (intentional sample3425 stop),working DLL restored. Strict no-reanchor replay first fails24666 on two extra roadside nodes; prior24665ticks including RNG match. Log build/pch-forward-back-links-replay.log; exit1, not a passed whole-capture gate.
+- Raw sparse scene comparison: same capture with --driver=human --render-scene; first remaining mismatch1054/frame1200,rotated actor quad. Log build/pch-forward-car-height-scene.log; exit1. Traffic mismatch931/frame1080 is fixed: original6147>>8=24units height,24*2013=48312Q16 vertical units. Separate --render-presentation comparison first differs62.
+
+No simulation fields or RNG differences waived. Existing audio-RPM timing notes remain separate. Full-field second-split, full rendering and full-race parity are not claimed. Installer execution remains prohibited; package generation is not installation validation.
+
 ## November 29, 2026 - Pacific Highway physical-road regressions
 
 No new captures after the owner's restriction. Release build succeeded with

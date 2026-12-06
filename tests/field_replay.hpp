@@ -547,7 +547,8 @@ struct FieldReplay {
                 extra("vel108", car.motion.i32(0x108));
                 extra("pause1f8", car.motion.i32(0x1f8));
                 extra("x1e9", car.motion.u8(0x1e9));
-                for (int offset : {0x104, 0x10c, 0x110, 0x114, 0x118, 0x128, 0x12c, 0x158, 0x15c}) {
+                for (int offset : {0x20, 0x24, 0x34, 0x3c, 0xf4, 0x160, 0x174, 0x178, 0x17c, 0x194,
+                                   0x104, 0x10c, 0x110, 0x114, 0x118, 0x128, 0x12c, 0x158, 0x15c}) {
                     char field[24];
                     std::snprintf(field, sizeof field, "motion_%x", offset);
                     extra(field, car.motion.i32(offset));
@@ -573,8 +574,18 @@ struct FieldReplay {
                             constexpr int64_t n = 128 * 0x2f8;
                             return (value % n + n) % n;
                         };
-                        if (modulo(f.at(p + field) - slice) != modulo(direction * 0x2f8))
-                            fail(p + field + " does not name the expected adjacent ring slot");
+                        //Two physical halves are 0x164 bytes apart. Forks
+                        //and merges can link a half to the adjacent half0.
+                        const auto* ring = setup.instance.ring.get();
+                        const int32_t position = car.slice_position < 0 ? car.position & ~255 : car.slice_position;
+                        const auto link = direction > 0 ? ring->forward_slice(position, car.slice_half)
+                                                        : ring->backward_slice(position, car.slice_half);
+                        const int64_t delta = int64_t((link.first - position) / 256) * 0x2f8 +
+                                              (int(link.second) - int(car.slice_half)) * 0x164;
+                        if (modulo(f.at(p + field) - slice) != modulo(delta))
+                            fail(p + field + " does not name the expected physical ring link: original delta " +
+                                 std::to_string(f.at(p + field) - slice) + " native delta " + std::to_string(delta) +
+                                 " at " + std::to_string(position) + "/" + std::to_string(car.slice_half));
                     }
                     const auto probe = setup.instance.traffic->lane_probe(car, race().route_for(0),
                                                                           setup.instance.ring->front_q8(),
