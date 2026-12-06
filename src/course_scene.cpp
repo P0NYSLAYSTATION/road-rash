@@ -1286,8 +1286,12 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                              old.hill[side].world[outer(old)],
                              road.hill[side].world[outer(road)],
                              {b.road_x + camera.x + (side ? b.right : b.left), b.world_y}}};
+                        // 0041d31c reads projected +64/+6c. Building rows
+                        // retain road height there; +54/+5c is the raised curb
+                        // used by building/sidewalk drawing, not this shoulder.
                         shoulder.strip.projected = {
-                            {{wrap(far.screen_x(opening_split?side:r, side ? a.right : a.left)), old.hill[side].projected[0].y},
+                            {{wrap(far.screen_x(opening_split?side:r, side ? a.right : a.left)),
+                              old.kind == 0 ? a.screen_y : old.hill[side].projected[0].y},
                              old.hill[side].projected[outer(old)],
                              road.hill[side].projected[outer(road)],
                              {wrap(near.screen_x(r, side ? b.right : b.left)),
@@ -1377,8 +1381,12 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                              old.hill[side].world[outer(old)],
                              road.hill[side].world[outer(road)],
                              {b.road_x + camera.x + (side ? b.right : b.left), b.world_y}}};
+                        // 0041d31c reads projected +64/+6c. Building rows
+                        // retain road height there; +54/+5c is the raised curb
+                        // used by building/sidewalk drawing, not this shoulder.
                         shoulder.strip.projected = {
-                            {{wrap(far.screen_x(opening_split?side:r, side ? a.right : a.left)), old.hill[side].projected[0].y},
+                            {{wrap(far.screen_x(opening_split?side:r, side ? a.right : a.left)),
+                              old.kind == 0 ? a.screen_y : old.hill[side].projected[0].y},
                              old.hill[side].projected[outer(old)],
                              road.hill[side].projected[outer(road)],
                              {wrap(near.screen_x(r, side ? b.right : b.left)),

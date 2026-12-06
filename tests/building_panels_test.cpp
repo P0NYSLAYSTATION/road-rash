@@ -20,6 +20,20 @@ int main(int argc, char** argv) {
         const auto nodes = rr::building_draw_nodes(in, material);
         if (nodes.size() != 2 || !nodes[0].flat_index || nodes[1].texture != &texture)
             throw std::runtime_error("Building facade/roof order");
+        // Side-street flags alter facade/roof endpoints, but absent-facade
+        // ground fill still uses ordinary shoulder points (0040c952).
+        for (uint8_t flags : {uint8_t(0), uint8_t(8), uint8_t(16)}) {
+            rr::BuildingPanelInput ground;
+            ground.far.shoulder={100*65536,100*65536};
+            ground.near.shoulder={80*65536,120*65536};
+            ground.near.transition={300*65536,50*65536};
+            ground.near.marking_flags=flags;
+            const auto fill=rr::building_draw_nodes(ground,material);
+            if(fill.size()!=1 || fill[0].flat_index!=253 ||
+               fill[0].view_points[0].x!=100*65536 || fill[0].view_points[0].y!=100*65536 ||
+               fill[0].view_points[2].x!=80*65536 || fill[0].view_points[2].y!=120*65536)
+                throw std::runtime_error("Flat building ground must ignore side-street transition");
+        }
         std::ifstream file(argc > 1 ? argv[1] : RR_SOURCE_DIR "/analysis/oracle/napa-building-fixtures.tsv");
         if (!file) {
             rr::Assets assets(rr::test::assets_root());

@@ -239,3 +239,26 @@ exit1. This is progress, not complete rendering parity. The existing28218tick
 simulation result covers compared fields only and stops before the finish;
 2175 unconsumed field names remain open. No new original captures or desktop
 takeover occurred. Installer execution remains excluded.
+
+## December 6, 2026 — building-boundary shoulder and exterior ground
+
+Corrected hill/mountain shoulders adjoining a building row. 0041d31c reads
+projected +64/+6c at road height; native instead reused the building curb
+height. Saved CANYN level5 scene7440/tick7394 now matches at that boundary.
+The original quad242 has both rows6258688; native previously raised the far
+row to6209536. Building facade/sidewalk heights remain separate.
+
+Next fixed the absent-facade flat ground fill. 0040c952..0040ca6f reads
+ordinary shoulder/curb endpoints regardless of marking flags8/16. Those flags
+only select transition endpoints in the nonzero-height roof branch and facade.
+Native incorrectly applied them to ground too. Scene7800/tick7762 expected
+near(5235372,6765756), but native used transition(5265244,6715990).
+Added a synthetic component regression for flags0,8,16; the whole-race data
+used for diagnosis is level5. No golden changed.
+Ten focused checks pass,0skips: build/pch-v1142-final-regression-gates.log.
+
+Offline saved presentation replay now clears both failures and next differs
+at8006/frame8040 on an RRSSTA quad: build/pch-building-ground-render-replay.log,
+exit1. Full rendering parity is still incomplete. No new captures, desktop
+interaction, or installer execution. Existing compared simulation coverage and
+2175 unconsumed capture fields remain as previously documented.

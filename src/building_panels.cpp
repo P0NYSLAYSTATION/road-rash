@@ -57,20 +57,25 @@ std::vector<DrawNode> building_draw_nodes(const BuildingPanelInput& in, const Bu
     const bool faces = right ? near.x > far.x : far.x > near.x;
     const bool visible = (near.x <= width || far.x <= width) && (near.x >= 0 || far.x >= 0);
     if (b.forward_height == 0) {
+        // 0040c952..0040ca6f uses the ordinary shoulder/curb points.
+        // The side-street transition is used only by the nonzero-height
+        // roof branch below (0040caae), and separately by the facade.
+        RasterPoint fill_far = a.shoulder, fill_near = b.shoulder;
+        const bool fill_faces = right ? fill_near.x > fill_far.x : fill_far.x > fill_near.x;
         // Original flat exterior ground fill at an absent facade.
-        if (near.y > far.y && faces && (right ? far.x < width : far.x > 0)) {
+        if (fill_near.y > fill_far.y && fill_faces && (right ? fill_far.x < width : fill_far.x > 0)) {
             const int32_t edge = right ? width : 0;
-            if (right ? near.x > edge : near.x < edge) {
-                const int32_t dx = sub(far.x, near.x) >> 12;
+            if (right ? fill_near.x > edge : fill_near.x < edge) {
+                const int32_t dx = sub(fill_far.x, fill_near.x) >> 12;
                 if (dx) {
-                    const int64_t numerator = int64_t(near.y >> 12) * (far.x >> 12) -
-                                              int64_t(far.y >> 12) * (near.x >> 12) +
-                                              int64_t(sub(far.y, near.y) >> 12) * (edge >> 12);
-                    near.y = bits(uint32_t(numerator / dx) * 4096u);
-                    near.x = edge;
+                    const int64_t numerator = int64_t(fill_near.y >> 12) * (fill_far.x >> 12) -
+                                              int64_t(fill_far.y >> 12) * (fill_near.x >> 12) +
+                                              int64_t(sub(fill_far.y, fill_near.y) >> 12) * (edge >> 12);
+                    fill_near.y = bits(uint32_t(numerator / dx) * 4096u);
+                    fill_near.x = edge;
                 }
             }
-            out.push_back({{{{far.x, far.y}, {far.x, far.y}, {near.x, near.y}, {near.x, far.y}}},
+            out.push_back({{{{fill_far.x, fill_far.y}, {fill_far.x, fill_far.y}, {fill_near.x, fill_near.y}, {fill_near.x, fill_far.y}}},
                            nullptr,
                            uint8_t(253)});
         }
