@@ -1,5 +1,40 @@
 # Port progress
 
+## December 6, 2026 — real-merge grids, divider and scenery offset
+
+Fixed three distinct issues exposed by saved CANYN level5 scene12360/tick12446.
+The camera and road centres were already correct; the earlier hypothesis of
+selecting a wrong camera/road centre was disproved by numeric tracing.
+
+On a real merge, each branch keeps its own lane grid through the final pair,
+although both use the common far projection. Native widened each grid to the
+whole common road, overlapping panels. Original near left/right counts are2/1
+and0/2, common counts2/3. The right branch's grid origin stays0 relative to its
+offset250; it must not expand to-750. Lane-origin trace:
+build/pch-merge-lane-origin-trace.log. Preserving the two grids clears PLAIN.
+
+The common far slot retains a stale dual-road separation word. Divider
+geometry must explicitly close to one apex on the common road, not draw a
+crossed dark gap. Original node60 apex(11500305,5030352), near corners
+(11814034,5134584)/(11734825,5134584) exactly match this construction.
+Finally, static scenery keeps its current sub-slice's absolute placement offset
+while interpolating the curved centreline. Averaging section offsets shifted
+TREE22 left125world units (252500Q16 at scale2020). Original left x12999650,
+native12747150. Keeping the current offset clears that mismatch.
+
+Added a level5 merge component regression in both art modes for separate lane
+grids, a single divider apex despite stale separation, and a tree retaining its
+branch offset250 rather than125. Final test passes:
+build/pch-v1146-complete-merge-regression.log. Both affected level5 gates pass:
+build/pch-v1146-final-level5-gates.log; the ten focused gates also passed for
+the lane-grid change in build/pch-v1146-regression-gates.log. No golden changed.
+
+Saved presentation/ring replay now reaches15549/frame15360, first unmatched
+SEA128 background quad: build/pch-merge-scenery-offset-render-replay.log,exit1.
+Full rendering/field/finish acceptance remains incomplete. No new original
+captures, desktop takeover, or installer execution.
+
+
 ## December 6, 2026 — final inner strips at branch closure
 
 Restored terrain strips on the final two-road-to-one-road pair. Original

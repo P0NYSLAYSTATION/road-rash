@@ -314,6 +314,78 @@ void cached_split_ground(const rr::Assets& assets,const std::vector<uint8_t>& ex
     require(statics.borr_ground[0]==65,
             "left-side props at a split must interpolate through the original right-forward link");
 }
+void merge_lane_grids(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
+    auto game=make_game(assets,exe,high);
+    const auto& base=game->race().route();
+    size_t start=base.size();
+    for(size_t n=80;n+33<base.size();++n) {
+        bool hills=true;
+        for(size_t k=n;k<=n+33;++k) {
+            const auto& at=base[k];
+            if(game->assets.scene->terrain(at.section,at.local).type!=4 ||
+               game->assets.scene->tunnel(at.section,at.local)) {hills=false;break;}
+        }
+        if(hills && !game->assets.scene->objects(base[n+30].section,base[n+30].local).empty()) {start=n;break;}
+    }
+    require(start<base.size(),"level5 merge fixture needs hill materials");
+    std::vector<rr::RouteSample> route(33);
+    for(size_t n=0;n<route.size();++n) {
+        auto& at=route[n];at=base[start+n];
+        at.dual=n<31;at.half=0;at.offset=0;at.other_offset=250;at.x_sep=at.dx_sep=0;
+        at.event=n==31?rr::RoadEvent::merged:rr::RoadEvent::none;
+        at.path.bend=at.path.rise=0;at.path.left=500;at.path.right=n<31?250:750;
+        at.path.left_q8=512;at.path.right_q8=n<31?256:768;
+        at.path.marking_flags=at.path.event_type=0;
+        at.other=at.path;at.other.left=0;at.other.right=500;
+        at.other.left_q8=0;at.other.right_q8=512;
+        at.other_section=at.section;at.other_local=at.local;at.other_node=at.node;
+    }
+    const auto slices=rr::project_road(route,0,{0,150},game->depth);
+    std::vector<int32_t> countdowns(route.size(),100);
+    // A common slot can retain the preceding window's separation word.
+    route[31].x_sep=100;
+    const auto nodes=game->assets.scene->draw_nodes(route,slices,{0,150},game->depth,{},320,nullptr,&countdowns);
+    const auto& near=slices[30];const auto& far=slices[31];
+    const int32_t far_y=far.road[0].screen_y&~16383,near_y=near.road[1].screen_y&~16383;
+    const int32_t left_start=far.screen_x(0,-500)-0x40000;
+    const int32_t right_start=far.screen_x(0,250)-0x40000;
+    const int32_t right_near=near.screen_x(1,0)-0x40000;
+    size_t shared_left=0;bool right_grid=false,closed_divider=false;
+    const int32_t apex=far.screen_x(0,250);
+    for(const auto& node:nodes) {
+        if(node.flat_index==0xe5 && node.view_points[0].x==apex &&
+           node.view_points[1].x==apex && node.view_points[0].y==far.road[0].screen_y &&
+           node.view_points[3].x==near.screen_x(0,244) &&
+           node.view_points[2].x==near.screen_x(1,6))closed_divider=true;
+        if(node.view_points[0].y!=far_y || node.view_points[3].y!=near_y)continue;
+        if(node.view_points[0].x==left_start)++shared_left;
+        if(node.view_points[0].x==right_start && node.view_points[3].x==right_near)right_grid=true;
+    }
+    require(closed_divider,"a real merge divider must close to one apex despite stale separation");
+    require(shared_left==1 && right_grid,
+            "a common merge road must preserve the two branches' separate lane grids");
+    auto object=game->assets.scene->objects(route[30].section,route[30].local).front();
+    object.lateral=1000;object.ground=0;
+    const auto* image=game->assets.scene->object_frame(route[30].section,route[30].local,object);
+    require(image && image->texture,"merge scenery fixture needs imported artwork");
+    const auto scenery=game->assets.scene->draw_nodes(route,slices,{0,150},game->depth,{},320,nullptr,
+        &countdowns,nullptr,nullptr,[&](uint32_t sample,uint8_t half) {
+            return sample==30 && half==1?std::vector<rr::SceneryObject>{object}:std::vector<rr::SceneryObject>{};
+        });
+    // This synthetic straight road's right branch has constant absolute
+    // offset250. Its tree must retain250 even when its forward common road
+    // has offset0; averaging the offsets would move the tree left by125.
+    const auto expected=rr::scenery_node(*image,object,250,0,0,near.depth,{0,150},game->depth);
+    bool placed=false;
+    for(const auto& node:scenery) {
+        if(node.texture!=expected.texture)continue;
+        bool equal=true;
+        for(size_t v=0;v<4;++v)equal &= node.view_points[v].x==expected.view_points[v].x &&
+                                     node.view_points[v].y==expected.view_points[v].y;
+        placed |= equal;
+    }
+    require(placed,"scenery must retain its current sub-slice's absolute placement offset at merges");
+}
 void hill_curb_heights(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
     auto game=make_game(assets,exe,high);
     auto route=game->race().route();
@@ -512,7 +584,7 @@ int main(int argc,char** argv) {
                 upright_across_course(assets,exe,high);continue;
             }
             empty_shadow(assets,exe,high);pedestrian_hit(assets,exe,high,0);pedestrian_hit(assets,exe,high,1);pedestrian_hit(assets,exe,high,0,true);pedestrian_hit(assets,exe,high,0,true,true);
-            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);crashed_bike_projection(assets,exe,high);hill_curb_heights(assets,exe,high);cached_split_ground(assets,exe,high);cliff(assets,exe,high);
+            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);crashed_bike_projection(assets,exe,high);hill_curb_heights(assets,exe,high);cached_split_ground(assets,exe,high);merge_lane_grids(assets,exe,high);cliff(assets,exe,high);
         }
         std::cout<<"level5 gameplay passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

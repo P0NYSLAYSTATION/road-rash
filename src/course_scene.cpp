@@ -1117,7 +1117,11 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                             terrain_height(*road.terrain,path,*old.terrain,*old.path,
                                 object.lateral*256,128,old.offset-road.offset,road.offset);
                         if(ground>=999) ground=0;
-                        auto draw=scenery_node(*image,object,(wrap(int64_t(a.road_x)+b.road_x)>>1)+camera.x,
+                        // BORR/DZHR lateral placement belongs to the current
+                        // sub-slice's absolute offset. Interpolate the curved
+                        // centreline, keeping that placement offset constant.
+                        const int32_t centre=wrap(int64_t(a.road_x)+b.road_x+road.offset-old.offset)>>1;
+                        auto draw=scenery_node(*image,object,centre+camera.x,
                             wrap(int64_t(a.world_y)+b.world_y)>>1,ground,near.depth,camera,depths,logical_width);
                         const auto x0=draw.view_points[0].x, x1=draw.view_points[1].x;
                         // 0044b83d..0044b8d9 rejects fully offscreen props.
@@ -1202,13 +1206,16 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                 next_right_q8 += right_neighbor.path->right_q8;
             }
             int left_count = (left_q8 + 255) / 256, right_count = (right_q8 + 255) / 256;
-            const int32_t whole_left = std::min(-left_count * 250,
+            // At a real merge the common far projection is shared, but its
+            // lane grid must not replace each departing branch's grid.
+            // Original projected +30/+38 retain that branch's +d8 origin.
+            const int32_t whole_left = closing_merge ? -left_count * 250 : std::min(-left_count * 250,
                 left_neighbor.offset - road.offset - ((left_neighbor.path->left_q8 + 255) / 256) * 250);
-            if (next_left_q8 != left_q8 && (left_q8 & 255) == 0) {
+            if (!closing_merge && next_left_q8 != left_q8 && (left_q8 & 255) == 0) {
                 left_count = (next_left_q8 + 255) / 256;
                 if (next_left_q8 > left_q8) ++left_q8;
             }
-            if (next_right_q8 != right_q8 && (right_q8 & 255) == 0) {
+            if (!closing_merge && next_right_q8 != right_q8 && (right_q8 & 255) == 0) {
                 right_count = (next_right_q8 + 255) / 256;
                 if (next_right_q8 > right_q8) ++right_q8;
             }
@@ -1617,7 +1624,7 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
             inner_phase(n-1) > 0)
         {
             auto divider_far=far;
-            const bool merge_window=int(route[near.sample].event)==4;
+            const bool merge_window=closing_merge || int(route[near.sample].event)==4;
             if(merge_window) {
                 // 0043bd22 uses the near records' forward lane endpoints
                 // (+34/+30), not the far strip's physical shoulder edges.
@@ -1627,7 +1634,10 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                     divider_far.road[h].left=-((from.path->left_q8+255)/256)*250+from.offset-far_roads[h].offset;
                 }
             }
-            append(split_divider_nodes(near, divider_far, camera, depths, route[far.sample].x_sep, route[near.sample].x_sep,merge_window));
+            // Both far endpoints meet on one physical road. Its retained
+            // separation word still describes the previous dual window.
+            const int32_t far_separation=closing_merge ? 0 : route[far.sample].x_sep;
+            append(split_divider_nodes(near, divider_far, camera, depths, far_separation, route[near.sample].x_sep,merge_window));
         }
         emission = &result;
         //00443cd0: both floors, both exterior sides, then the inner gap.
