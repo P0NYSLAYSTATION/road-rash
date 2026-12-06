@@ -312,3 +312,26 @@ build/pch-split-prop-ground-render-replay.log,exit1. This is one roadside light
 and one hill polygon, not two hills. Full rendering/field/finish acceptance
 remains incomplete. The original capture prohibition is still active and no
 new capture, desktop takeover, or installer execution occurred.
+
+## December 6, 2026 — final inner strips at branch closure
+
+Restored terrain strips on the final two-road-to-one-road pair. Original
+scene10920/tick10951, samples1481/1482, retains an inner shoulder and a
+hill bridge whose opposite endpoint follows the discarded arm's self-link.
+Native collapsed the pair early and lost both strips. It now preserves their
+inner-side classification and emits shoulder, bridge, then inner hills.
+
+The original shoulder is DRKLITEL/category5 terrain, not a roadside light.
+That earlier identification from the texture name was incorrect; release1.1.44
+wording was corrected. Original node4's shoulder has quantized row8912896
+at all four vertices. Node5's hill bridge connects far selected terminal
+(19370398,7930596) to discarded terminal(135028665,8628139); the latter
+is repeated because its link closes onto itself. Numeric evidence:
+build/pch-closing-branch-strip-evidence.json. First correction matched geometry
+but failed draw order5after6; the final ordering clears that failure.
+
+All ten focused checks pass,0skips: build/pch-v1145-final-regression-gates.log.
+Saved presentation/ring comparison now reaches12446/frame12360, first
+unmatched PLAIN quad: build/pch-closing-branch-order-render-replay.log,exit1.
+Full rendering/field/finish parity remains incomplete. No new captures or
+desktop takeover, and no installer execution.

@@ -1178,7 +1178,8 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
         std::array<std::vector<DrawNode>,2> floors, exteriors, interiors, inner_shoulders;
         std::vector<DrawNode> bridge;
         auto side_emission = [&](int road, int side) {
-            emission = count==2 && side==1-road ? &interiors[road] : &exteriors[road];
+            const bool inner = count==2 ? side==1-road : close_branch && side==1-closing_half;
+            emission = inner ? &interiors[road] : &exteriors[road];
         };
         for (int i = 0; i < count; ++i) {
             const int r = count == 2 ? (i == 0 ? 1 - near.own : near.own) : 0;
@@ -1269,7 +1270,11 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                     const auto& old=far_roads[opening_split?side:(opening_merge?entering_half:r)];
                     const auto& a=far.road[opening_split?side:r];
                     side_emission(r,side);
-                    const bool inner = near.count==2 && far.count==2 && side==1-r;
+                    // A discarded arm closes its forward link onto itself.
+                    // The selected side remains an inner strip for this last
+                    // pair even though the following road has one half.
+                    const int inner_road = close_branch ? closing_half : r;
+                    const bool inner = ((near.count==2 && far.count==2) || close_branch) && side==1-inner_road;
                     if ((path.marking_flags & 32) && !inner) continue;
                     if (near.count == 2 && far.count == 2 && side == 1 - r && inner_phase(n-1) > 0)
                         continue; // 0043be80 -> 0041d500 -> 0043bb30 flat divider
@@ -1330,24 +1335,28 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                     hills.overlap = true;
                     hills.join_offsets = joins_;
                     hills.logical_width = logical_width;
-                    if (near.count == 2 && far.count == 2 && side == 1 - r) {
+                    if (inner) {
                         // 00443d5f dispatches the inner gap for every dual strip,
                         // including departing splits. Only exterior hills may
                         // grow a fourth band to the viewport edge.
                         hills.extend_outer = false;
                     }
-                    if (road.merge_hills && side == 1 - r) {
+                    if (road.merge_hills && inner) {
                         // 0x00443cd0 / 0x0041d500: inward profiles meet the
                         // neighboring branch. Only exterior hills extend to
                         // the viewport boundary.
                         hills.extend_outer = false;
                         hills.band_count = std::max(road.inner_bands, old.inner_bands);
-                        if (i == count - 1 && far.count == 2 &&
+                        if (i == count - 1 && (far.count == 2 || close_branch) &&
                             std::max(roads[n - 1][0].inner_bands, far_roads[0].inner_bands) > 3) {
                             const auto& h0 = roads[n - 1][0];
                             emission = &bridge;
+                            const auto& far_left = close_branch && closing_half == 1
+                                ? roads[n - 1][0] : far_roads[0];
+                            const auto& far_right = close_branch
+                                ? (closing_half == 0 ? roads[n - 1][1] : far_roads[0]) : far_roads[1];
                             append(merge_hill_bridge(
-                                {far_roads[0].hill[1].projected[3], far_roads[1].hill[0].projected[3],
+                                {far_left.hill[1].projected[3], far_right.hill[0].projected[3],
                                  roads[n - 1][1].hill[0].projected[3], h0.hill[1].projected[3]},
                                 far.depth, near.depth, logical_width, [&](int32_t w, int32_t h) {
                                     return material(h0.section, h0.local, h0.terrain->selectors[1], 1, 2, w,
@@ -1626,9 +1635,11 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
         for (int i=0;i<count;++i) append(floors[count==2 ? (i==0 ? 1-near.own : near.own) : 0]);
         for (int i=0;i<count;++i) append(exteriors[count==2 ? (i==0 ? 1-near.own : near.own) : 0]);
         if (count==2) { append(inner_shoulders[0]); append(inner_shoulders[1]); }
+        else if (close_branch) append(inner_shoulders[0]);
         if (count==2) append(interiors[1-near.own]);
         append(bridge);
         if (count==2) append(interiors[near.own]);
+        else if (close_branch) append(interiors[0]);
         if(n+1<slices.size()) emit_scenery(n);
     }
     if(slices.size()>1) emit_scenery(0);
