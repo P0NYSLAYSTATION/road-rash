@@ -43,11 +43,15 @@ void TrackRing::step_trackers(uint8_t kind, int32_t delta) {
             remove_tracker(index);
             continue;
         }
-        TrackerRef next{uint8_t((int(old.slot) + (forward ? 1 : -1)) & 127), old.half};
+        // 00450e17/00450ee3 follow actual sub-slice links. At merge
+        // reentry a common half0 can continue into half1; incrementing the
+        // slot while retaining half0 makes the tracker occupy the other road
+        // and leaves its missing lower wake bound at zero.
+        const auto link = forward ? forward_slice(old_parent.position, old.half)
+                                  : backward_slice(old_parent.position, old.half);
+        TrackerRef next{uint8_t((uint32_t(link.first) >> 8) & 127), link.second};
         const auto& destination = shoulders_[next.slot];
-        if (destination.count == 1) next.half = 0;
-        if (!(destination.motion_valid & (1u << next.half)) ||
-            ((forward ? old_parent.closed : old_parent.back_closed) & (1u << old.half))) next = old;
+        if (!(destination.motion_valid & (1u << next.half))) next = old;
         t.slice = next;
         const auto& parent = shoulders_[next.slot];
         const uint32_t node = parent.location[next.half].first;

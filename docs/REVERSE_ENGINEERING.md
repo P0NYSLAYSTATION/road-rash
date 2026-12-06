@@ -3343,3 +3343,15 @@ read-only audit previously reapplied flattened-route closure tests; at25604 its
 16th word was0 rather than-32768 despite valid native physical links. Direct
 linked reads clear the false diagnostic; first remaining active-slot mismatch
 is26570. [Validation and unfinished work](agent-handoffs/pch-event-preparation-20261206.md).
+
+## December6: merge tracker links and wake bounds
+
+00450e17 follows the old sub-slice+8 forward link;00450ee3 follows+18 backward.
+At a right-arm merge reentry, common half0 continues into physical half1 before
+the opposite half0 tracker is cloned. Manual slot increment with unchanged
+half chose the opposite road and skipped its lower-bound seed. The accepted
+CANYN trace first differed26570 when slot10 incorrectly woke with native bounds
+0..56320. Original saved scenes retain a lower bound56064 on node572. Reusing
+the native physical link helpers fixes the tracker traversal and clears all
+28218checked ticks. The synthetic merge at619 now requires both opposite-arm
+bounds, lower local319*256, and provides a red/green regression.

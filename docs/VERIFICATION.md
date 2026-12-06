@@ -1,5 +1,30 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 6, 2026 — physical merge trackers
+
+Fixed premature opponent wakeup on reintroduced merge arms. Tracker traversal
+previously incremented the physical ring slot but kept half0 when the continuing
+road moved into half1. It consequently failed to seed the discarded arm's lower
+wake bound. Original00450e17/00450ee3 follows sub-slice links; native now uses
+forward_slice/backward_slice, retaining closure/generation behavior consistently.
+
+The level5 synthetic right-branch merge regression failed before the change
+(build/pch-merge-tracker-before.log) and passes after it
+(build/pch-merge-tracker-after.log). Nine focused CTests pass,0skips:
+build/pch-v1140-regression-gates.log. The stored28218tick human-control capture
+now matches every compared state/RNG check without reanchor, through both splits
+and exits:build/pch-physical-trackers-replay.log. It ends at sample3425, NOT the
+finish. Across-frame coverage still lists2175 unconsumed capture fields (mostly
+startup nodeaddr observations; classification/coverage remains open) and161
+nondeterministic sound-channel notes. Do not call this complete all-field or
+whole-race parity. Sparse rendering still first misses a CLIFF3B panel at3245.
+
+The owner has again prohibited new original captures. No capture was launched
+after that instruction. Continue saved data/source work. Builds and publishing
+remain authorized. Progress release1.1.39 was published fromd5eeef1; this tracker
+fix is the next validated Windows progress step. No installer execution.
+
+
 ## December 6, 2026 — validated event and rendering corrections
 
 Built the port and native capture helper under the owner's explicit standing
