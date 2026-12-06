@@ -833,11 +833,12 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                 h.type = road.kind == 3 ? uint8_t(1) : road.terrain->type;
                 h.depth = slice.depth;
                 const int32_t shoulder = outer_edge[size_t(side)];
-                // 0x00454240 clears the pair B heights of type-1 sides; 0x00444630
-                // keeps +0x64/+0x6c at the road row for types 1-3.
-                const int32_t side_height = road.kind >= 1 && road.kind <= 3
-                                                ? 0
-                                                : (side ? road.path->height_right : road.path->height_left);
+                // 0044477d/00444783 leaves +64/+6c at road height for
+                // hills and mountains. DLSR curb heights apply to buildings
+                // (+54/+5c), including our BuildingRoad shoulder below.
+                const int32_t side_height = road.kind == 0
+                                                ? (side ? road.path->height_right : road.path->height_left)
+                                                : 0;
                 const int32_t shoulder_y =
                     wrap(int64_t(camera.height - s.world_y - side_height) * slice.scale + 90 * 65536);
                 h.world[0] = {world_x + shoulder, s.world_y};

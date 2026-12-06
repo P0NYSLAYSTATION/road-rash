@@ -1,5 +1,32 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 6, 2026 — hill shoulder projection height
+
+Corrected type4 hill shoulders carrying DLSR curb height into projection.
+0044477d/00444783 initializes projected +64/+6c to the road row, and
+0041d6d0 projects the six hill vertices without changing those shoulders.
+Only building curb projection applies the DLSR heights. Native had also
+applied them to hills. At saved level5 CANYN scene8040/tick8006, original
+row32 is6137967, quantized shoulder6127616; native instead drew6094848.
+The original and native horizontal coordinates were already identical.
+
+Added a level5 continuous-hill-window regression in both art modes: changing
+building-only DLSR curb heights must not change projected road-edge geometry.
+The fixture compares terrain attached to projected road edges; artificially
+changing ground inputs can separately move scenery grounding, so whole-scene
+invariance was an invalid initial fixture assumption. No golden changed.
+Final level5 test passes: build/pch-v1143-hill-fixture-final.log. Other nine
+focused checks passed in build/pch-v1143-final-regression-gates.log, where the
+initial broader fixture failed before correction. No failed check is waived.
+
+Saved offline presentation replay clears8006 and first fails10456/frame10440:
+BORR ground at sample1401 half0 is original7/native0. Log:
+build/pch-hill-curb-height-render-replay.log,exit1. This cached scenery field
+was not covered by the earlier28218tick state comparison. Full-field and
+rendering parity remain incomplete; the recording also stops before finish.
+No new original captures, desktop interaction, or installer execution.
+
+
 ## December 6, 2026 — building-boundary shoulder and exterior ground
 
 Corrected hill/mountain shoulders adjoining a building row. 0041d31c reads

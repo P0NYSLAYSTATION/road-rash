@@ -298,6 +298,56 @@ void crashed_bike_projection(const rr::Assets& assets,const std::vector<uint8_t>
                     "objects before camera+18 must not emit body or shadow nodes");
     }
 }
+void hill_curb_heights(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
+    auto game=make_game(assets,exe,high);
+    auto route=game->race().route();
+    size_t start=route.size();
+    for(size_t n=80;n+33<route.size();++n) {
+        bool hills=true;
+        for(size_t k=n;k<=n+33;++k) {
+            const auto& at=route[k];
+            if(at.dual || game->assets.scene->terrain(at.section,at.local).type!=4 ||
+               game->assets.scene->tunnel(at.section,at.local)) {hills=false;break;}
+        }
+        if(hills) {start=n;break;}
+    }
+    require(start<route.size(),"level5 shoulder fixture needs a continuous hill window");
+    for(size_t k=start;k<=start+33;++k) {
+        const auto& at=route[k];
+        auto terrain=game->assets.scene->terrain(at.section,at.local);
+        terrain.side_heights.reset();
+        game->assets.scene->set_terrain(at.section,at.local,terrain);
+        route[k].path.height_left=route[k].path.height_right=0;
+    }
+    const auto slices=rr::project_road(route,int32_t(start*256+128),{0,150},game->depth);
+    auto shoulders=[&]() {
+        std::vector<std::array<rr::RasterPoint,4>> out;
+        for(const auto& node:game->assets.scene->draw_nodes(route,slices,{0,150},game->depth)) {
+            if(!node.texture)continue;
+            for(size_t n=1;n<slices.size();++n) {
+                const auto& far=slices[n];
+                if(node.view_points[0].x==far.screen_x(0,far.road[0].left) ||
+                   node.view_points[0].x==far.screen_x(0,far.road[0].right)) {
+                    out.push_back(node.view_points);break;
+                }
+            }
+        }
+        return out;
+    };
+    const auto ordinary=shoulders();
+    for(size_t k=start;k<=start+33;++k) {
+        route[k].path.height_left=16;
+        route[k].path.height_right=32;
+    }
+    // Only projected shoulders are invariant. Artificially changing ground
+    // inputs can change scenery grounding, which this regression does not test.
+    const auto with_curbs=shoulders();
+    require(!ordinary.empty() && ordinary.size()==with_curbs.size(),"building curb heights must not alter hill shoulders");
+    for(size_t n=0;n<ordinary.size();++n)
+        for(size_t v=0;v<4;++v)
+            require(ordinary[n][v].x==with_curbs[n][v].x && ordinary[n][v].y==with_curbs[n][v].y,
+                    "hill shoulders must ignore DLSR building curb heights");
+}
 void cliff(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high,bool diagnose=false) {
     auto scan=make_game(assets,exe,high);size_t sample=0;int side=0;rr::WallProfile wall;
     for(size_t i=2003;i+40<scan->race().route().size();++i) {
@@ -446,7 +496,7 @@ int main(int argc,char** argv) {
                 upright_across_course(assets,exe,high);continue;
             }
             empty_shadow(assets,exe,high);pedestrian_hit(assets,exe,high,0);pedestrian_hit(assets,exe,high,1);pedestrian_hit(assets,exe,high,0,true);pedestrian_hit(assets,exe,high,0,true,true);
-            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);crashed_bike_projection(assets,exe,high);cliff(assets,exe,high);
+            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);crashed_bike_projection(assets,exe,high);hill_curb_heights(assets,exe,high);cliff(assets,exe,high);
         }
         std::cout<<"level5 gameplay passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
