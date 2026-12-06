@@ -2,6 +2,7 @@
 #include "exe_tables.hpp"
 #include "race_setup.hpp"
 #include <algorithm>
+#include <cstddef>
 #include <set>
 
 namespace rr {
@@ -155,7 +156,20 @@ RouteSample route_half(const RouteSample& sample, uint8_t half) {
     return out;
 }
 
-Course read_course(const std::vector<uint8_t>& bytes) {
+void prepare_course_events(std::vector<CourseEvent>& events) {
+    // 00447d4e..00447da3: remove short intersection records in place.
+    // The original increments its index after compaction, so the record
+    // shifted into the removed slot is deliberately not checked again.
+    for (size_t i = 0; i < events.size(); ++i) {
+        const auto& e = events[i];
+        const uint32_t span_minus_two = uint32_t(e.end) - uint32_t(e.start) - 2u;
+        const int type = (e.raw_type < 128 ? int(e.raw_type) : int(e.raw_type) - 256) + 1;
+        if ((span_minus_two == 0 || span_minus_two >= 0x80000000u) && type >= 0 && type <= 3)
+            events.erase(events.begin() + std::ptrdiff_t(i));
+    }
+}
+
+Course read_course(const std::vector<uint8_t>& bytes, bool prepare_race) {
     auto resources = read_resources(bytes);
     auto get = [&](const char* tag) {
         auto it = std::find_if(resources.begin(), resources.end(),
@@ -271,17 +285,18 @@ Course read_course(const std::vector<uint8_t>& bytes) {
                 for (int v = 0; v < 3; ++v) e.params[v] = segments.byte(p + 9 + v);
                 section.events.push_back(e);
             }
-            uint32_t k = 0;
-            for (uint32_t j = 0; n && j < count; ++j) {
-                if (j && k + 1 < n && segments.s32(events + 20 + (k + 1) * 12) <= j) ++k;
-                const size_t p = events + 20 + k * 12;
-                const int64_t start = segments.s32(p), end = segments.s32(p + 4);
+            if (prepare_race) prepare_course_events(section.events);
+            size_t k = 0;
+            for (uint32_t j = 0; !section.events.empty() && j < count; ++j) {
+                if (j && k + 1 < section.events.size() && section.events[k + 1].start <= int64_t(j)) ++k;
+                const auto& event = section.events[k];
+                const int64_t start = event.start, end = event.end;
                 auto& sample = section.samples[j];
-                for (int v = 0; v < 3; ++v) sample.event_parameters[v] = uint8_t(segments.byte(p + 9 + v));
+                for (int v = 0; v < 3; ++v) sample.event_parameters[v] = event.params[v];
                 if (j < start || j > end) continue;
                 sample.event_start = int32_t(start);
                 sample.event_end = int32_t(end);
-                if (j) sample.event_type = uint8_t(segments.byte(p + 8) + 1);
+                if (j) sample.event_type = uint8_t(event.raw_type + 1);
                 sample.zone_end =
                     j == end && sample.event_type != 4 && sample.event_type != 5 && sample.event_type != 7;
                 if (sample.event_type == 4)

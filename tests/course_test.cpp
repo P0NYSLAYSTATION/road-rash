@@ -51,6 +51,18 @@ int main() {
         backward.apply(intervals, b);
         check(b.shoulder_left==136, "a copied side cursor resumes with the retained fraction");
     }
+    {
+        // 00447d44 removes spans below three for signed raw types -1..2.
+        // Test the original's post-erase increment rather than erase/remove_if.
+        std::vector<rr::CourseEvent> events{
+            {0, 0, 0, {2, 7, 0}}, {1, 2, 1, {}}, {3, 5, 2, {}},
+            {6, 9, 0, {}}, {10, 10, 3, {}}, {11, 11, 255, {}},
+            {12, 12, 254, {}}, {13, 13, 6, {5, 0, 0}}};
+        rr::prepare_course_events(events);
+        check(events.size() == 5 && events[0].start == 1 && events[1].start == 6 &&
+                  events[2].raw_type == 3 && events[3].raw_type == 254 && events[4].raw_type == 6,
+              "race event preparation preserves compaction order, signed types and finish markers");
+    }
     //00444553: independent branches of the original secondary-road draw gate.
     check(rr::secondary_road_visible(5, -1, false, -1, false, 1001, 1000),
           "a common camera road retains both approaching split roads");
@@ -127,6 +139,18 @@ int main() {
     if (!assets.exists("DATA/COURSES/NAPA.CRS")) {
         std::cout << "No imported course corpus\n";
         return failures ? 1 : 0;
+    }
+    {
+        const auto bytes = assets.read("DATA/COURSES/CANYN.CRS");
+        const auto live = rr::read_course(bytes);
+        const auto raw = rr::read_course(bytes, false);
+        const auto& section = live.sections.at(9);
+        check(section.events.size() == 2 && section.events.front().start == 86 &&
+                  section.forward_start && !section.forward_start->zone_end &&
+                  section.forward_start->event_type == 0 && section.forward_start->event_parameters[1] == 35,
+              "Pacific Highway second split has no phantom intersection at local sample zero");
+        check(raw.sections.at(9).events.size() == 3 && raw.sections.at(9).forward_start->zone_end,
+              "raw component mode retains the disc event removed by race preparation");
     }
     size_t route_count = 0, dual_count = 0, event_count = 0;
     // Plan 17 prerequisites (docs/research/post-11a-2026-10-12/simulation-and-courses.md):
@@ -357,7 +381,8 @@ int main() {
                 capture.frames.size() != 1)
                 throw std::runtime_error("Wrong course event oracle");
             const auto& fields = capture.frames.at(0);
-            const auto course = rr::read_course(assets.read("DATA/COURSES/NAPA.CRS"));
+            // This oracle calls the iterator directly on unprepared disc bytes.
+            const auto course = rr::read_course(assets.read("DATA/COURSES/NAPA.CRS"), false);
             check(fields.at("course.events.sections") == int64_t(course.sections.size()),
                   "Original course section count");
             size_t compared = 0;

@@ -14,7 +14,10 @@ int main() {
         const rr::RouteSample sample{{0,0,500,500,512,512},0,0,0};
         rr::Race race(std::vector<rr::RouteSample>(128,sample),std::vector<rr::RouteSample>(128,sample),
                       rr::PhysicsTables{},rr::BikeSpec{},180);
+        race.set_live_schedule(true);
         auto& rider=race.riders()[0];
+        rider.ai=true;rider.sched_last=-3;
+        rider.half_mirror.lat108=65536;rider.half_mirror.lat_vel=128;
         rider.live=true;rider.parked=false;rider.crash_active=false;
         rider.bike_slice_present=false;rider.half_slice_present=true;
         rider.bike.i32(0x1c)=40*256;rider.bike.i32(0x28)=1000;rider.bike.i32(0x60)=200;
@@ -23,7 +26,11 @@ int main() {
         rr::capture_view(captured,race,nullptr);
         check(captured.actors[0].position_q8==41*256 && captured.actors[0].lateral_q8==8680 &&
               captured.actors[0].roll==300 && captured.actors[0].visible,
-              "riding presentation retains the half pose before a contact shove");
+              "riding presentation retains the half pose without predicting unscheduled movement");
+        rider.half_mirror.lat108=-65536;rider.half_mirror.lat_vel=-128;
+        rr::capture_view(captured,race,nullptr);
+        check(captured.actors[0].position_q8==41*256 && captured.actors[0].lateral_q8==8680,
+              "render capture must not predict reverse or sideways AI movement either");
         rider.crash_active=true;rider.bike_slice_present=true;
         rr::capture_view(captured,race,nullptr);
         check(captured.actors[0].position_q8==40*256 && captured.actors[0].lateral_q8==1000 &&

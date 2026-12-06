@@ -669,7 +669,7 @@ static int replay_main(int argc, char** argv) {
         game.view_drawn.camera_position_q8=race.camera_position();
         game.view_drawn.camera_origin=race.camera_x()-race.camera().x;
         if(render_presentation) {
-            rr::capture_view(presentation_view,race,game.traffic(),true);
+            rr::capture_view(presentation_view,race,game.traffic());
             game.view_drawn=presentation_view;
         }
         const auto& route=game.render_route();
@@ -834,6 +834,8 @@ static int replay_main(int argc, char** argv) {
                                 }
                             }
                             std::cerr<<"native quad";for(auto value:points)std::cerr<<' '<<value;std::cerr<<"\n";
+                            std::cerr<<"texture bounds";for(auto value:node.texture->bounds)std::cerr<<' '<<value;
+                            std::cerr<<" flags="<<node.texture->flags<<" rider="<<node.texture->rider_page<<"\n";
                             if(node.texture->mips.empty()) {
                                 for(size_t ri=0;ri<race.riders().size();++ri) {
                                     const auto& r=race.riders()[ri];

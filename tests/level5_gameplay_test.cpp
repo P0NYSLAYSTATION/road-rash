@@ -113,7 +113,7 @@ void pedestrian_hit(const rr::Assets& assets,const std::vector<uint8_t>& exe,boo
         game->tick(rr::control_accelerate);
         hit|=ped.state==2;
         fall_frame|=ped.draw_animation && ped.draw_animation->selected && (*ped.draw_animation->selected)[0]==3;
-        rr::capture_view(game->view_cur,race,game->traffic(),true);
+        rr::capture_view(game->view_cur,race,game->traffic());
         game->view_drawn=game->view_cur;game->view_ready=true;
         if(!crashed && t<20 && ped.draw_animation && ped.draw_animation->selected &&
             (*ped.draw_animation->selected)[0]==3) {
@@ -203,31 +203,31 @@ void pedestrian_artwork(const rr::Assets& assets,const std::vector<uint8_t>& exe
 void scheduled_riders(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
     auto game=make_game(assets,exe,high);
     for(int t=0;t<60;++t)game->race().countdown_step();
-    rr::ViewState raw,drawn,previous_raw,previous_drawn;
-    size_t filled=0,reduced=0;int32_t max_raw=0,max_drawn=0;
+    rr::ViewState drawn,previous;
+    size_t compared=0,held=0;
     for(int t=0;t<800;++t) {
         game->tick(rr::control_accelerate);
-        rr::capture_view(raw,game->race(),game->traffic());
         const auto before=game->race().rng_state();
-        rr::capture_view(drawn,game->race(),game->traffic(),true);
+        rr::capture_view(drawn,game->race(),game->traffic());
         require(before==game->race().rng_state(),"presentation cannot consume simulation RNG");
         for(size_t i=1;i<game->race().riders().size();++i) {
             const auto& rider=game->race().riders()[i];
             if(!rider.ai || rider.crash_active || rider.parked || !rider.half_slice_present)continue;
-            if(i>=previous_raw.actors.size() || i>=previous_drawn.actors.size())continue;
-            const auto& a=raw.actors[i];const auto& b=drawn.actors[i];
-            if(a.id!=i+1 || b.id!=i+1 || previous_raw.actors[i].id!=i+1 || previous_drawn.actors[i].id!=i+1 || !previous_raw.actors[i].visible)continue;
-            const int32_t d=int32_t(a.position_q8-previous_raw.actors[i].position_q8);
-            const int32_t p=int32_t(b.position_q8-previous_drawn.actors[i].position_q8);
-            if(d==0 && p>0)++filled;
-            if(d>100 && p>0 && p<d)++reduced;
-            max_raw=std::max(max_raw,d);max_drawn=std::max(max_drawn,p);
+            const auto pose=std::find_if(drawn.actors.begin(),drawn.actors.end(),
+                                         [i](const auto& p){return p.id==i+1;});
+            require(pose!=drawn.actors.end(),"scheduled rider must have a presentation pose");
+            require(pose->position_q8==uint32_t(rider.half_mirror.position) &&
+                        pose->lateral_q8==rider.half_mirror.lateral,
+                    "original frame preparation must not predict unscheduled AI movement");
+            ++compared;
+            const auto prior=std::find_if(previous.actors.begin(),previous.actors.end(),
+                                          [i](const auto& p){return p.id==i+1;});
+            if(prior!=previous.actors.end() && prior->position_q8==pose->position_q8)++held;
         }
-        previous_raw=raw;previous_drawn=drawn;
+        previous=drawn;
     }
-    std::cout<<"level5 scheduled riders filled="<<filled<<" reduced="<<reduced
-        <<" max-raw="<<max_raw<<" max-drawn="<<max_drawn<<'\n';
-    require(filled>50 && reduced>10,"distant riders must move between scheduled physics updates");
+    std::cout<<"level5 scheduled rider poses="<<compared<<" held="<<held<<'\n';
+    require(compared>50 && held>10,"scheduled-pose regression must cover actual AI scheduler gaps");
 }
 void crash_entry(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
     auto game=make_game(assets,exe,high);
@@ -237,6 +237,50 @@ void crash_entry(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool h
     game->race().crash_now(me);
     require(me.crash_active && me.crash_actor.animation.selected==before,
             "crash entry must preserve the selected frame before the next half think");
+}
+void crashed_bike_projection(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high) {
+    auto game=make_game(assets,exe,high);
+    auto& race=game->race();
+    for(auto& rider:race.riders())rider.parked=true;
+    auto& me=race.riders()[0];me.parked=false;
+    race.crash_now(me);
+    me.half_slice_present=false; // isolate the motorcycle from its detached rider
+    me.bike_slice_present=true;
+    me.bike.i32(0x20)=0;
+    me.bike.i32(0x1c)=int32_t(game->blend_camera_position())+512;
+    me.sample=uint32_t(me.bike.i32(0x1c))>>8;
+    me.crash_bike_animation.selected=std::array<int8_t,2>{48,0};
+    game->view_ready=false;
+    rr::RoadSlice near{};
+    near.sample=uint32_t(me.bike.i32(0x1c))>>8;near.depth=512;near.count=1;
+    auto far=near;++far.sample;far.depth+=256;
+    const auto* body=game->assets.actors->texture(0,321,me.colour);
+    require(body!=nullptr,"crashed motorcycle fixture needs imported sprite321");
+    for(int32_t roll:{-65536,65536}) {
+        me.bike.i32(0x60)=roll;
+        const auto nodes=game->rider_nodes(near,far,0,240*65536,
+                                          (me.bike.i32(0x1c)&255)>=128);
+        bool found=false;
+        for(const auto& node:nodes)if(node.texture==body) {
+            found=true;
+            const auto& p=node.view_points;
+            require(p[0].y==p[1].y && p[1].x==p[2].x && p[2].y==p[3].y && p[3].x==p[0].x,
+                    "00446250 crashed motorcycles must draw axis-aligned after view selection");
+        }
+        require(found,"level5 crashed motorcycle sprite321 was not emitted");
+        require(me.bike.i32(0x60)==roll,"sprite projection must preserve simulated motorcycle roll");
+    }
+    const auto* shadow=game->assets.actors->texture(2,321,me.colour);
+    for(int32_t offset:{-1,0,17}) {
+        me.bike.i32(0x1c)=int32_t(game->blend_camera_position())+offset;
+        near.sample=uint32_t(me.bike.i32(0x1c))>>8;
+        far=near;++far.sample;far.depth+=256;
+        const auto nodes=game->rider_nodes(near,far,0,240*65536,
+                                          (me.bike.i32(0x1c)&255)>=128);
+        for(const auto& node:nodes)
+            require(node.texture!=body && node.texture!=shadow,
+                    "objects before camera+18 must not emit body or shadow nodes");
+    }
 }
 void cliff(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high,bool diagnose=false) {
     auto scan=make_game(assets,exe,high);size_t sample=0;int side=0;rr::WallProfile wall;
@@ -273,7 +317,7 @@ void cliff(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high,bo
     require(before.has_value(),"cliff scenario must start with a selected riding frame");
     bool entered=false,retained=false;size_t body_frames=0;
     int first_fall=-1;size_t visible_fall_frames=0;
-    rr::capture_view(game->view_cur,race,game->traffic(),true);
+    rr::capture_view(game->view_cur,race,game->traffic());
     bool crossed_mounted=false;
     for(int t=0;t<90;++t) {
         const bool mounted=!me.crash_active;
@@ -296,7 +340,7 @@ void cliff(const rr::Assets& assets,const std::vector<uint8_t>& exe,bool high,bo
         if(diagnose) {
             for(size_t i=1;i<race.riders().size();++i)race.riders()[i].parked=true;
             const auto before_rng=race.rng_state();
-            rr::capture_view(game->view_cur,race,game->traffic(),true);
+            rr::capture_view(game->view_cur,race,game->traffic());
             require(before_rng==race.rng_state(),"cliff presentation must not consume gameplay RNG");
             game->view_drawn=game->view_cur;game->view_ready=true;
             const auto& pose=game->view_cur.actors.front();
@@ -386,7 +430,7 @@ int main(int argc,char** argv) {
                 upright_across_course(assets,exe,high);continue;
             }
             empty_shadow(assets,exe,high);pedestrian_hit(assets,exe,high,0);pedestrian_hit(assets,exe,high,1);pedestrian_hit(assets,exe,high,0,true);pedestrian_hit(assets,exe,high,0,true,true);
-            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);cliff(assets,exe,high);
+            pedestrian_artwork(assets,exe,high);scheduled_riders(assets,exe,high);crash_entry(assets,exe,high);crashed_bike_projection(assets,exe,high);cliff(assets,exe,high);
         }
         std::cout<<"level5 gameplay passed\n";return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

@@ -63,7 +63,7 @@ struct CourseSection {
     std::vector<PathSample> samples;
     std::vector<SideInterval> side_intervals;
     TerrainDefinition terrain;
-    std::vector<CourseEvent> events; // raw CESR records in original order (0x004525c0 scans these)
+    std::vector<CourseEvent> events; // CESR records after race preparation (raw in component mode)
     std::vector<FamilyEvent> family_events;
     int32_t family_forward_bias = 0;
     std::vector<uint32_t> roadside_profiles;             // BORR packed words, in original order
@@ -111,7 +111,10 @@ inline bool shared_roadway(const RouteSample& a, const RouteSample& b) {
 }
 // Select one physical sub-slice while preserving the opposite half's metadata.
 RouteSample route_half(const RouteSample& sample, uint8_t half);
-Course read_course(const std::vector<uint8_t>& bytes);
+// Original 00447d44 prepares live CESR records before initializing race walkers.
+void prepare_course_events(std::vector<CourseEvent>& events);
+// false exposes the untouched resource iterator for component-oracle comparisons.
+Course read_course(const std::vector<uint8_t>& bytes, bool prepare_race = true);
 void mark_course_branches(Course&);
 bool shared_course_branch(const Course&, uint32_t first_node, uint32_t second_node);
 // Split node offsets in traversal order (kind 1 nodes reached from root).

@@ -102,6 +102,13 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
         bool car, body = false, pedestrian = false, signal = false;
     };
     std::vector<Visible> visible;
+    // 004384a6..004384df registers objects in [camera+18, floor(camera)+32
+    // samples). Sharing the camera's physical slice does not imply visibility.
+    const int32_t camera_position = int32_t(blend_camera_position());
+    auto registered = [camera_position](uint32_t position) {
+        return int64_t(position) >= int64_t(camera_position) + 0x12 &&
+               int64_t(position) < int64_t(camera_position & ~255) + 0x2000;
+    };
     // Plan 21 Task 2: sample membership uses live positions (which slice
     // an actor is on); the drawn quad uses the blended pose. With
     // interpolation off the blend is alpha=65536 = live, exactly.
@@ -117,7 +124,7 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
             const auto* pose = rider_pose(i, body);
             if(pose && !pose->visible) return;
             const auto pos = pose ? pose->position_q8 : uint32_t(riding ? rd.half_mirror.position : actor.i32(0x1c));
-            if ((pos >> 8) != near.sample || ((pos & 255) >= 128) != back || !state.selected) return;
+            if (!registered(pos) || (pos >> 8) != near.sample || ((pos & 255) >= 128) != back || !state.selected) return;
             if(!within_lateral(pose?pose->lateral_q8:riding?rd.half_mirror.lateral:actor.i32(0x28))) return;
             const auto half = body ? rd.crash_actor.slice_half : riding ? rd.half_mirror.slice_half : rd.slice_half;
             if (near.count == 2 && half.value_or(uint8_t(route)) != road) return;
@@ -140,7 +147,7 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
             const auto& car = instance.traffic->cars()[i];
             const auto* pose=view_ready?blend_pose(uint32_t(2000+i)):nullptr;
             const auto pos = pose?pose->position_q8:uint32_t(car.position);
-            if (car.active && (near.count != 2 || car.slice_half == road) && within_lateral(pose?pose->lateral_q8:car.lateral) && (pos >> 8) == near.sample && ((pos & 255) >= 128) == back) {
+            if (car.active && registered(pos) && (near.count != 2 || car.slice_half == road) && within_lateral(pose?pose->lateral_q8:car.lateral) && (pos >> 8) == near.sample && ((pos & 255) >= 128) == back) {
                 if (view_ready) {
                     if (const auto* pose = blend_pose(uint32_t(2000 + i)))
                         visible.push_back({int32_t(pose->position_q8), i, true});
@@ -158,7 +165,7 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
             const auto& source=race().route_of(p.body).at(near.sample);
             const uint8_t half=p.body.slice_half.value_or(source.half);
             if(near.count==2 && half!=road) continue;
-            if (p.active && within_lateral(p.body.bike.i32(0x28)) && (pos >> 8) == near.sample && ((pos & 255) >= 128) == back)
+            if (p.active && registered(pos) && within_lateral(p.body.bike.i32(0x28)) && (pos >> 8) == near.sample && ((pos & 255) >= 128) == back)
                 visible.push_back({int32_t(pos), i, false, false, true});
         }
     if(instance.traffic && assets.scene) {
@@ -168,7 +175,7 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
             const auto& signal=signals[i];
             if(!signal.active || signal.quiet || (near.count==2 && signal.half!=road)) continue;
             const auto pos=uint32_t(signal.position_q8);
-            if(within_lateral(signal.lateral_q8) && (pos>>8)==near.sample && ((pos&255)>=128)==back)
+            if(registered(pos) && within_lateral(signal.lateral_q8) && (pos>>8)==near.sample && ((pos&255)>=128)==back)
                 heads.push_back({int32_t(pos),i,false,false,false,true});
         }
         std::stable_sort(heads.begin(),heads.end(),[&](const Visible& a,const Visible& b) {
@@ -278,8 +285,13 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
         const auto selected = *state.selected;
         const auto& descriptor =
             assets.actors->library().playback[bank].at(size_t(selected[0]))->at(size_t(selected[1]));
+        // Crashed bikes dispatch through 00446250, which selects using
+        // the object's roll, then clears +bc before drawing both sprites.
+        // Riding/detached halves use 004463e0 and retain their selected roll.
+        const int32_t unrotated_bike = 0;
+        const int32_t* body_roll = rd.crash_active && !item.body ? &unrotated_bike : nullptr;
         const auto nodes = assets.actors->rider(descriptor, bank, rd.colour, orientation, projection, camera,
-                                                depth, vertical_q8, nullptr, logical_width());
+                                                depth, vertical_q8, body_roll, logical_width());
         output.insert(output.end(), nodes.begin(), nodes.end());
     }
     return output;

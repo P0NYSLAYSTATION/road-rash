@@ -908,6 +908,10 @@ void TrafficSystem::place_intersection(const std::vector<RouteSample>& route, in
     const bool split_hills = endpoint.dual && terrain_type_ &&
                              terrain_type_(endpoint) == 4; // bVar1
     const bool quiet = path.event_parameters[2] == 0;                                // bVar13
+    if (std::getenv("RR_TRAFFIC_ZONE_TRACE"))
+        std::fprintf(stderr,"traffic-zone tick %u sample %d half %u section %u local %u node %u variant %d span %d quiet %d hills %d lanes %d/%d\n",
+                     tick,s,unsigned(half),endpoint.section,endpoint.local,endpoint.node,variant,span,int(quiet),
+                     int(split_hills),first.path.right_q8,before.path.left_q8);
     const int rear = int8_t(span - 2);                                               // cVar2
     const int across =
         int8_t(traffic_lane_count(first.path.right_q8) + traffic_lane_count(first.path.left_q8)); // cVar3

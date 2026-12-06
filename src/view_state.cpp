@@ -32,7 +32,7 @@ int32_t blend_heading(int32_t a, int32_t b, uint32_t alpha_q16) {
 }
 } // namespace
 
-void capture_view(ViewState& v, const Race& race, const TrafficSystem* traffic, bool presentation_motion) {
+void capture_view(ViewState& v, const Race& race, const TrafficSystem* traffic) {
     v.camera_position_q8 = race.camera_position();
     v.camera = race.camera();
     v.camera_origin = race.camera_x() - v.camera.x;
@@ -52,20 +52,8 @@ void capture_view(ViewState& v, const Race& race, const TrafficSystem* traffic, 
         p.roll = rd.crash_active ? rd.bike.i32(0x60) : rd.half_mirror.yaw;
         p.route = rd.crash_active ? rd.route : rd.half_mirror.route;
         p.visible = rd.live && !rd.parked && (rd.crash_active ? rd.bike_slice_present : rd.half_slice_present);
-        if(presentation_motion && rd.ai && p.visible && !rd.frozen && !rd.half_frozen && !rd.crash_active && race.live_schedule()) {
-            // A distant bike integrates several ticks at once. Adjacent-tick
-            // interpolation alone holds its pose, then displays that whole step.
-            // Predict only the unsimulated presentation interval; simulation,
-            // collision membership and the RNG stream remain untouched.
-            const int32_t elapsed=std::clamp(race.ticks()-rd.sched_last,0,7);
-            const int64_t position=int64_t(p.position_q8)+int64_t(rd.half_mirror.lat108)*elapsed/256;
-            const auto& road=race.route_for(p.route);
-            if(position>=0 && size_t(position>>8)<road.size() && size_t(p.position_q8>>8)<road.size() &&
-                road[size_t(position>>8)].node==road[size_t(p.position_q8>>8)].node) {
-                p.position_q8=uint32_t(position);
-                p.lateral_q8=int32_t(int64_t(p.lateral_q8)+int64_t(rd.half_mirror.lat_vel)*elapsed);
-            }
-        }
+        // 004384eb..0043851e copies the scheduled object's current pose.
+        // Do not extrapolate AI physics that has not run yet.
         v.actors.push_back(p);
         if (rd.crash_active) {
             ActorPose c;

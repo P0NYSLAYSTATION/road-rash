@@ -1,5 +1,54 @@
 # Port progress
 
+## December 6, 2026 — validated event and rendering corrections
+
+Built the port and native capture helper under the owner's explicit standing
+conversation-wide authorization. The earlier handoff's permission-blocking
+interpretation was wrong; it is superseded here. No further approval is needed
+for task builds, commits, pushes or progress releases already requested.
+
+Corrected runtime CESR preparation, crashed-motorcycle rotation, AI presentation
+extrapolation, and the original camera+18..floor(camera)+32-sample actor draw
+window. Parked pace-band eligibility now reads the human's physical split arm,
+not its flattened route node. A new level5 synthetic two-arm fixture distinguishes
+those paths. Police bend audit now follows actual retained forward links: its
+old helper incorrectly froze on a flattened arm's self-link. That was a read-only
+comparison defect, not evidence of a gameplay bend error.
+
+Focused gate build/pch-v1139-regression-gates.log:9/9pass,0skips (course,race,
+traffic,track_ring,snapshot,snapshot-native,view-state,level5-gameplay,
+level5-cliff-render),exit0. Course direct regression also0failures,57980 route
+samples. Existing stored cliff capture remains passing. Handoff probe:180
+contiguous human ticks, input-file-to-driver handoff logged at17,complete receipt,
+working DLL restored. Helper source compiled successfully; no installer executed.
+
+Accepted28218tick active trace now matches checked simulation/RNG through26569;
+first actual remaining failure26570:original3 active rider slots,native4 (wake
+membership). Log build/pch-linked-police-replay.log,exit1. Earlier failures24666
+(extra nodes) and25205 (parked position/pace) are cleared. The stopped derived
+16893tick diagnostic still matches compared fields, not acceptance evidence.
+Across-frame coverage now exposes2175 unconsumed capture field names in that
+separate diagnostic, including initialization/render observations; these must be
+classified/covered, not hidden by a final-frame-only report.
+
+Sparse presentation scene comparison clears62,1054 and1785, then first fails
+3245/frame3360:one originalCLIFF3B polygon missing. Log
+build/pch-registration-render-replay.log,exit1. Full rendering parity is open.
+No all-frame visual analysis was performed; comparisons are numerical.
+
+Capture extension attempt canyn-l5-prefix-finish-20261206 ended in wreck at1987,
+BEFORE input EOF, so it proves neither handoff nor finish. Its recorded inputs
+replay against native on compared fields, but this original run did not reproduce
+the earlier original run's outcome with the same input prefix. Investigate
+original frame/input timing before repeating that finish attempt. Earlier fresh
+driver attempt ended in arrest7633. Both are documented, not full-race successes.
+No game process remains. New capture permission remains active.
+
+Next independent work: trace premature rider wake at26570 (virtual tracker
+window/physical arm); trace missing far CLIFF3B at3245; classify whole-run coverage;
+resolve original-to-original input replay timing before another long finish run.
+
+
 ## December 6, 2026 - active level5 parity progress
 
 Fixed signed boost throttle, repeated-hit timing, conditional contact sorting, physical traffic contacts/lanes, pedestrian crossing scans, car-pool placement resets, retained cop target lifetime and discarded-arm backward self-links. Collision frames now resolve from the resident family on first draw. Traffic sprites include collision lift and ground. Snapshot schema7 includes retired cop images, police history and reverse closures.
@@ -3839,3 +3888,34 @@ emission, in both biker-art modes. Both new upright CTest cases pass. The three
 existing level-5 gates also pass; shared-template rendering now has zero differing
 pixels in all 65 retained CANYN frames. No new game windows, captures, remote
 actions or installer execution. [Results, failed probes and remaining investigation](agent-handoffs/canyn-level5-gameplay-20261120.md).
+
+## 2026-12-06: split-entry event preparation
+
+Implemented the missing original CESR race preparation (00447d44..00447da3),
+which removes short intersection records. This explains the extra controller
+and hidden signal at the accepted Pacific Highway level-5 replay's tick24666.
+Offline assembly/model checks and saved scene memory support the change; C++
+build/regression/replay validation remains pending. No captures, builds or remote
+actions in this continuation. Full rendering parity remains open.
+See [evidence and next checks](agent-handoffs/pch-event-preparation-20261206.md).
+
+## 2026-12-06: crashed-bike drawing and scheduled presentation poses
+
+Corrected crashed motorcycle drawing to follow00446250: select the animation
+using real roll, then force sprite rotation to zero. Also removed AI movement
+prediction absent from original00438450 frame preparation; normal completed-tick
+interpolation remains. Added level5 integration and scheduled-pose regressions.
+Saved scene/binary evidence identifies both causes, but new C++ tests and replay
+checks have not run. No captures/builds/remote actions.
+[Evidence and validation still required](agent-handoffs/pch-event-preparation-20261206.md).
+
+## 2026-12-06: new level5 original capture and coverage correction
+
+Original capture permission resumed. A new Pacific Highway level5 run ended
+in arrest at7633ticks, not finish. The existing compiled replay matched all
+compared state/RNG across those ticks; two final-frame previous-slice pointer
+fields remain unverified. No new source has been compiled. The verifier source
+now reports fields observed throughout the run, rather than only the last frame.
+Prepared an opt-in recorded-prefix-to-driver handoff for the next finish attempt;
+it requires a rebuilt hook. Working E:/RR DLL restored; all owned processes ended.
+[Evidence, source changes and pending validation](agent-handoffs/pch-event-preparation-20261206.md).

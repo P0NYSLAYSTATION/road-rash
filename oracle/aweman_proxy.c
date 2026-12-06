@@ -79,6 +79,7 @@ static int g_race_started;
 static FILE* g_record;
 static FILE* g_input;
 static int g_input_exhausted_tick = -1;
+static int g_input_fallback_drive;
 static uint32_t g_sim_frames;
 static uint32_t g_player_human_calls;
 static int32_t g_initial_traffic_tick = -1;
@@ -1540,12 +1541,19 @@ static void __cdecl hook_step(void) {
     if (g_sim && g_race_started && g_input && g_out) {
         // Control replay (plan 10): one hex word per tick, overriding the
         // frame poll. Menus produce no steps, so no words are lost there.
-        // At end of file the player coasts (0); the dump quits 0xb4 ticks
-        // after exhaustion.
+        // By default EOF coasts for 0xb4 ticks and stops. An explicit
+        // fallback request instead hands off to the configured input driver.
         unsigned w;
         if (fscanf(g_input, "%x", &w) == 1)
             RD32(0x004b7ed0) = (int32_t)w;
-        else {
+        else if (g_input_fallback_drive && g_drive && feof(g_input)) {
+            // Extend an accepted input prefix using the ordinary driver. This
+            // only changes input delivery; race state and RNG remain untouched.
+            fclose(g_input);
+            g_input = NULL;
+            rr_log("capture.input_handoff_tick", RD32(0x004b7ecc));
+            RD32(0x004b7ed0) = (int32_t)hook_controls();
+        } else {
             RD32(0x004b7ed0) = 0;
             if (g_input_exhausted_tick < 0) g_input_exhausted_tick = RD32(0x004b7ecc);
         }
@@ -5232,6 +5240,8 @@ static int rr_install_hooks(void) {
     if (GetEnvironmentVariableA("RR_ORACLE_RECORD", path, sizeof path) && path[0])
         g_record = fopen(path, "w");
     if (GetEnvironmentVariableA("RR_ORACLE_INPUT", path, sizeof path) && path[0]) g_input = fopen(path, "r");
+    if (GetEnvironmentVariableA("RR_ORACLE_INPUT_FALLBACK_DRIVE", buf, sizeof buf))
+        g_input_fallback_drive = atoi(buf) != 0;
     if (GetEnvironmentVariableA("RR_ORACLE_RANDCOUNT", buf, sizeof buf) && atoi(buf)) sim_patch_rand_entry();
     if (GetEnvironmentVariableA("RR_ORACLE_RANDTRACE", buf, sizeof buf)) g_randtrace_tick = atoi(buf);
     if (GetEnvironmentVariableA("RR_ORACLE_RANDLOG", buf, sizeof buf)) g_randlog_all = atoi(buf) != 0;

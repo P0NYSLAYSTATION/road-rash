@@ -3301,3 +3301,45 @@ the walking-half exception. Added isolated CANYN level-5 regression scenarios.
 Changes are unbuilt and tests unexecuted; `git diff --check` passes. No captures
 or remote actions. The owner's reports are accepted; original captures are not a
 prerequisite for further fixes. [Exact addresses, implementation and next trace](agent-handoffs/canyn-level5-gameplay-20261120.md).
+
+## 2026-12-06: CESR runtime preparation precedes iterator initialization
+
+00447d44..00447da3 scans CESR records at header+20,stride12. It computes
+signed32(end-start-2), compares against1, sign-extends raw type, adds1, and
+compacts away records only when that span comparison is less and adjusted type
+is0..3. It increments the index even after compaction. Therefore a zero-length
+raw-type0 record can appear in disc bytes and component fixtures but never enter
+the live road walker. CANYN section9 removes[0,0,0,2,7,0], leaving first record
+[86,90,1,2,35,0]. Original saved scene24240 has type0 and density35 at local0,
+confirming the prepared stream. MEDLY sections6/30 also contain removed records.
+[Source change, bounded offline evidence and pending validation](agent-handoffs/pch-event-preparation-20261206.md).
+
+## 2026-12-06: crashed-bike drawing and scheduled presentation poses
+
+Corrected crashed motorcycle drawing to follow00446250: select the animation
+using real roll, then force sprite rotation to zero. Also removed AI movement
+prediction absent from original00438450 frame preparation; normal completed-tick
+interpolation remains. Added level5 integration and scheduled-pose regressions.
+Saved scene/binary evidence identifies both causes, but new C++ tests and replay
+checks have not run. No captures/builds/remote actions.
+[Evidence and validation still required](agent-handoffs/pch-event-preparation-20261206.md).
+
+## December6: physical pace band and draw registration
+
+00407695 reads the player's retained physical graph node (+304). Using a
+flattened route's sample node can select the opposite split arm. This changed
+parked rider9's pace by60, producing a7Q8-unit mismatch on its next30tick step
+at25205. Native now resolves the physical sub-slice node; replay clears that
+failure. Actual original scene24720 confirms physical/virtual player node agree.
+
+004384a6..004384df registers drawable scheduler nodes only from camera+18 up to
+(floor(camera/256)+32)*256, exclusive. A half behind the camera can share its
+road sample and must still be rejected. Scene1920 at1785:camera50812,opponent
+half034591ec at50693; native wrongly emitted HISHADOW frame7 (54x34), entirely
+below the screen. Gate now matches the original registration window.
+
+Police bend capture reads16 actual+10 sub-slice links from +140. The native
+read-only audit previously reapplied flattened-route closure tests; at25604 its
+16th word was0 rather than-32768 despite valid native physical links. Direct
+linked reads clear the false diagnostic; first remaining active-slot mismatch
+is26570. [Validation and unfinished work](agent-handoffs/pch-event-preparation-20261206.md).

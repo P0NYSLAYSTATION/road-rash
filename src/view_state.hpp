@@ -23,9 +23,8 @@ struct ViewState {
     uint32_t tick = 0;
 };
 class TrafficSystem;
-// Presentation motion fills distant AI scheduler gaps.
-// False retains the raw original pose for oracle/component comparisons.
-void capture_view(ViewState&, const Race&, const TrafficSystem*, bool presentation_motion = false);
+// Capture the original scheduled pose; blend_view interpolates completed ticks.
+void capture_view(ViewState&, const Race&, const TrafficSystem*);
 void blend_view(ViewState& out, const ViewState& a, const ViewState& b, uint32_t alpha_q16,
                 uint32_t teleport_q8 = 8 << 8);
 // Correction-only smoothing: affects remote human poses, never the local

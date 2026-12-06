@@ -47,6 +47,9 @@ struct FieldReplay {
     std::optional<uint32_t> closure_anchor;
     int64_t closure_post = 0;
     std::set<std::string> used;
+    // Retired cars/riders may disappear before the last frame. Coverage must
+    // retain their field names too; caller-address logs are attribution only.
+    std::set<std::string> observed;
     std::map<int64_t, int> identity;         // node address -> native rider (-1 other)
     std::map<int64_t, int64_t> address_type; // node address -> +0xc4 at frame 0
     Race& race() { return *setup.instance.race; }
@@ -670,6 +673,31 @@ struct FieldReplay {
             diff += " native";
             for (const auto& w : have)
                 diff += " (" + std::to_string(w.first) + "," + std::to_string(w.second) + ")";
+            auto absent = [&](int32_t position) {
+                return !std::binary_search(want.begin(),want.end(),std::pair<int64_t,int64_t>{0,position});
+            };
+            for (size_t i=0;i<race().riders().size();++i) {
+                const auto& r=race().riders()[i];
+                if(r.parked && absent(r.bike.i32(0x1c)))
+                    diff += " parked(index " + std::to_string(i) + " pos " + std::to_string(r.bike.i32(0x1c)) +
+                            " section " + std::to_string(r.virtual_section) + " local " + std::to_string(r.virtual_local) +
+                            " pace " + std::to_string(r.bike.i32(0x314)) + " dt " + std::to_string(r.bike.i32(0x18)) + ")";
+            }
+            for (const auto& n : race().roadside_nodes())
+                if (n.active && absent(n.position))
+                    diff += " roadside(pos " + std::to_string(n.position) + " lat " + std::to_string(n.lateral) +
+                            " route " + std::to_string(n.route) + ")";
+            if (setup.instance.traffic) {
+                for (const auto& c : setup.instance.traffic->controllers())
+                    if (c.active && absent(c.position_q8))
+                        diff += " controller(pos " + std::to_string(c.position_q8) + " bounds " +
+                                std::to_string(c.start_q8) + "/" + std::to_string(c.end_q8) +
+                                " half " + std::to_string(c.half) + " variant " + std::to_string(c.variant) + ")";
+                for (const auto& g : setup.instance.traffic->signals())
+                    if (g.active && g.quiet && absent(g.position_q8))
+                        diff += " quiet-signal(pos " + std::to_string(g.position_q8) + " index " +
+                                std::to_string(g.index) + " controller " + std::to_string(g.controller) + ")";
+            }
             if (setup.instance.traffic)
                 for (const auto& c : setup.instance.traffic->cars())
                     if (c.active)
@@ -735,6 +763,8 @@ struct FieldReplay {
     // Compare one golden frame against the native state after its tick.
     bool frame(size_t i) {
         const auto& f = g.frames.at(i);
+        for (const auto& [key, value] : f)
+            if (key.rfind("randlog.", 0) != 0) observed.insert(key);
         diff.clear();
         const int screen_result_code = race().race_outcome();
         if (f.count("capture.finished"))
@@ -990,7 +1020,7 @@ struct FieldReplay {
                                                     "player.think_count",
                                                     "ring.car_schema"};
         std::map<std::string, size_t> extras;
-        for (const auto& [key, value] : g.frames.back()) {
+        for (const auto& key : observed) {
             if (used.count(key) || exact.count(key)) continue;
             // Original code addresses are diagnostic attribution, not portable
             // simulation state. Their counted draws and resulting RNG are checked.
@@ -1026,7 +1056,7 @@ struct FieldReplay {
         else if (total == 0 && rpm_timing_notes == 0 && slice_load_notes == 0)
             std::cout << g.frames.size() << " ticks identical\n";
         else
-            std::cout << g.frames.size() << " ticks identical (" << total
+            std::cout << g.frames.size() << (total ? " ticks matched on compared fields (" : " ticks identical (") << total
                       << " golden-only fields not compared; " << rpm_timing_notes
                       << " rpm-timing notes on the nondeterministic channel; " << slice_load_notes
                       << " far-edge slice-load notes)\n";

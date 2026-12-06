@@ -266,6 +266,28 @@ static int run_tests() {
         check(parked->route_of(offscreen)[offscreen.virtual_section].node == 60,
               "parked level-5 rider follows the split default instead of its previous route");
 
+        // Pace-band eligibility reads the actual human physical arm, even
+        // when its flattened route still describes the opposite arm.
+        auto pace_course=course;
+        rr::mark_course_branches(pace_course);
+        for(uint8_t human_half:{uint8_t(0),uint8_t(1)}) {
+            auto pace_ring=std::make_unique<rr::TrackRing>(pace_course,4);
+            auto paced=std::make_unique<rr::Race>(rr::make_route(pace_course,false),rr::make_route(pace_course,true),
+                t,spec,90,std::vector<rr::Opponent>{{spec,90,60,60,0,1}},4);
+            paced->set_finish_course(&pace_course);paced->set_track_ring(pace_ring.get());
+            paced->set_live_schedule(true);
+            auto& h=paced->riders()[0];
+            h.frozen=h.half_frozen=true;h.place=1;h.sample=h.previous_sample=70;h.route=0;
+            h.slice_half=human_half;h.bike.i32(0x1c)=h.bike.i32(0x138)=70*256;
+            auto& rival=paced->riders()[1];
+            rival.live=false;rival.parked=true;rival.place=2;rival.route=0;
+            rival.virtual_section=60;rival.virtual_local=250*256;
+            rival.bike.i32(0x1c)=310*256;rival.bike.i32(0x314)=4000;
+            paced->step(0);
+            check(rival.bike.i32(0x314)==(human_half==0?4060:4000),
+                  "level5 parked pace band follows the human physical split arm");
+        }
+
         rr::AnimationFrame billboard;
         crossing.set_static_frames([&](uint32_t, uint32_t, uint8_t, bool) { return &billboard; });
         rr::RingStatics secondary;

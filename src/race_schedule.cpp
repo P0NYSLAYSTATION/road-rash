@@ -336,11 +336,18 @@ void Race::parked_pace_band() {
         std::array<std::optional<int32_t>, 16> by_place{};
         std::array<Rider*, 16> who{};
         const auto& human_road = route_of(h);
+        uint32_t human_node = human_road[h.sample].node;
+        // 00407695 reads +304, which 00439390 updates from the physical
+        // sub-slice's node. A flattened route may still name the other arm.
+        if (const auto* ring = nearest_ring(h.bike.i32(0x1c)))
+            if (const auto location = ring->slice_location(int32_t(h.sample * 256),
+                                                          h.slice_half.value_or(human_road[h.sample].half)))
+                human_node = location->first;
         for (auto& r : riders_)
             if (!r.cop && !r.live && r.place > 0 && r.place < 0x11) {
                 const auto& road = route_of(r);
                 if (finish_course_ && !shared_course_branch(*finish_course_, road[r.virtual_section].node,
-                                                            human_road[h.sample].node)) continue;
+                                                            human_node)) continue;
                 by_place[size_t(r.place - 1)] = r.bike.i32(0x314);
                 who[size_t(r.place - 1)] = &r;
             }

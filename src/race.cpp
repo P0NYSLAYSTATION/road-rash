@@ -4427,17 +4427,18 @@ std::array<int32_t, 16> Race::police_bend_words() const {
     if (index < 0) return words;
     const auto& cop = riders_[size_t(index)];
     const auto& road = route_of(cop);
-    std::optional<size_t> closed;
-    for (size_t k = 0; k < words.size(); ++k) {
-        const size_t sample = closed.value_or(std::min(cop.sample + k, road.size() - 1));
-        words[k] = curvature(cop, sample, 1);
-        if (ring_) {
-            int32_t physical = int32_t(sample), end = ring_->front_q8() >> 8;
-            while (physical + 128 < end) physical += 128;
-            while (physical >= end) physical -= 128;
-            physical = std::clamp(physical, 0, int32_t(road.size() - 1));
-            if (ring_->forward_closed(physical * 256, road[size_t(physical)].half)) closed = sample;
+    if (const auto* ring = nearest_ring(cop.bike.i32(0x1c))) {
+        std::pair<int32_t,uint8_t> cursor{int32_t(cop.sample*256),
+                                        cop.slice_half.value_or(road[cop.sample].half)};
+        for (auto& word : words) {
+            const auto motion=ring->retained_motion(cursor.first,cursor.second);
+            const int32_t bend=motion?motion->first:road.at(std::min(size_t(cursor.first>>8),road.size()-1)).path.bend;
+            word=wrap_angle(atan_ratio(tables_,bend)*(1<<14));
+            cursor=ring->forward_slice(cursor.first,cursor.second);
         }
+    } else {
+        for (size_t k=0;k<words.size();++k)
+            words[k]=curvature(cop,std::min(cop.sample+k,road.size()-1),1);
     }
     return words;
 }
