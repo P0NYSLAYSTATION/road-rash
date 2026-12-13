@@ -826,6 +826,10 @@ static int replay_main(int argc, char** argv) {
                                  rr::testlib::fnv(node.texture->mips[0].pixels.data(),want.size)==want.hash)) break;
                         }
                         if(match==end && node.texture) {
+                            for(uint8_t slot=0;slot<4;++slot)
+                                std::cerr<<"family slot="<<unsigned(slot)<<" original="
+                                    <<dump.memory.u32(0x004b7f10+slot*4)<<" native="
+                                    <<setup.instance.ring->resident_family(slot)<<'\n';
                             for(const auto& want:dump.nodes) {
                                 const int32_t colour=int32_t(want.u32(0x38));
                                 const size_t bank=colour==0xde?1:colour==0xdf?3:colour==0xe0?2:0;

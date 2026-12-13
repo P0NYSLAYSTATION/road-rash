@@ -660,11 +660,14 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
         std::optional<std::array<uint16_t,4>> previous;
         ~RestoreFamilies() { target=previous; }
     } restore{render_families_,render_families_};
-    // An oracle component comparison can supply the original's live slots.
-    // Normal gameplay retains its existing per-sample family resolution;
-    // changing busy-slot rendering needs separate original-frame evidence.
+    // Original selectors resolve through the four currently resident family
+    // slots, not the family predicted from a sample's course position.
     if(view_families) render_families_=*view_families;
-    else render_families_.reset();
+    else if(ring) {
+        std::array<uint16_t,4> families{};
+        for(uint8_t slot=0;slot<4;++slot)families[slot]=ring->resident_family(slot);
+        render_families_=families;
+    } else render_families_.reset();
     const bool live_window=ring || view_countdowns;
     auto live_countdown=[&](uint32_t sample) -> std::optional<int32_t> {
         if(ring && ring->render_sample(int32_t(sample*256),0)) return ring->slice_countdown(int32_t(sample*256));

@@ -1,5 +1,30 @@
 # Binary evidence and next work
 
+## December 13, 2026 — live family residency; saved CANYN scene pass
+
+Normal race drawing now resolves terrain/scenery selectors through the live
+TrackRing resident-family slots, as the original's global table004b7f10 does.
+The old per-sample prediction could select a future region's family while the
+original still displayed another loaded family. At scene23280/tick23733 native
+predicted TREEW12; original loaded slots192,203,193,18 resolve TREE5D2.
+Explicit component-fixture overrides remain supported. Failure diagnostics now
+print original/native family IDs when a textured node cannot be matched.
+
+The entire stored28218tick CANYN level5 human recording now passes the native
+presentation comparison without reanchor:231 saved render-ring windows,5780
+cached placements/heights and58361 generated scene nodes match. Exit0:
+build/pch-live-family-slots-render-replay.log. This compares the generated nodes
+at saved windows; it is not every rendered frame, full-frame pixel equality,
+all-field acceptance, or a finish-line run. The source recording intentionally
+stops at sample3425.2175 golden-only field names and161 nondeterministic sound
+notes remain disclosed. All ten focused checks pass,0skips:
+build/pch-v1148-regression-gates.log. No new original capture was needed.
+
+Next: inventory other stored level5/finish evidence, run applicable saved scene
+checks, then extend finish coverage with the working E:/RR installation. Capture
+permission is active. Do not run an installer or use a reference installation.
+
+
 ## December 13, 2026 — rider-half camera history
 
 Completed the pending camera-heading correction. Original0044b4dc/0044b507
