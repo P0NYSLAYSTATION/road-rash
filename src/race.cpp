@@ -293,7 +293,8 @@ Race::Race(std::vector<RouteSample> a, std::vector<RouteSample> b, const Physics
     for (auto& r : riders_) {
         const Bike& b = r.bike;
         r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
-                         b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half};
+                         b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
+                         r.previous_sample, r.previous_slice_half};
     }
     update_camera();
     previous_camera_position_ = camera_position();
@@ -2127,7 +2128,8 @@ void Race::sync_half_mirror(Rider& r) {
     const Bike& m = r.crash_actor.motion;
     r.half_mirror = {m.i32(0x1c), m.i32(0x28),          m.i32(0x20),        m.i32(0xf4),
                      m.i32(0xec), m.i32(0xf0),          m.i32(0x10c),       m.i32(0x108),
-                     m.i32(0x60), r.crash_actor.sample, r.crash_actor.route, r.crash_actor.slice_half};
+                     m.i32(0x60), r.crash_actor.sample, r.crash_actor.route, r.crash_actor.slice_half,
+                     r.crash_actor.previous_sample, r.crash_actor.previous_slice_half};
 }
 
 void Race::contact(Rider& self, Rider& other) {
@@ -5242,7 +5244,8 @@ void Race::update_halves() {
         if (r.frozen || r.bike.i32(0x2f4) != 0) continue;
         const Bike& b = r.bike;
         r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
-                         b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half};
+                         b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
+                         r.previous_sample, r.previous_slice_half};
     }
     // 0x004060b0 tail for riding (uncrashed) riders: distance to the finish,
     // then 0x004075f0 refreshes the place when the half's scheduler tick
@@ -5778,20 +5781,29 @@ void Race::step(std::span<const uint32_t> words) {
     const auto& road = route_of(player);
     // 0044b4dc/0044b507 reads the rider HALF's +140/+13c physical
     // slices. Once detached, its road history differs from the bike's.
-    const auto& camera_road=*routes_[player.half_mirror.route];
-    const size_t camera_before=player.crash_active ? player.crash_actor.previous_sample : player.previous_sample;
-    const size_t camera_now=player.half_mirror.sample;
+    auto half_bends = [&](const Rider& rider) {
+        const auto& half=rider.half_mirror;
+        const auto& route=*routes_[half.route];
+        std::pair<int32_t,int32_t> bends{route.at(half.previous_sample).path.bend,route.at(half.sample).path.bend};
+        // These +13c/+140 pointers survive contact pushes of the bike.
+        if (const auto* physical=nearest_ring(half.position)) {
+            if (const auto motion=physical->retained_motion(int32_t(half.previous_sample*256),
+                    half.previous_slice_half.value_or(route.at(half.previous_sample).half))) bends.first=motion->first;
+            if (const auto motion=physical->retained_motion(int32_t(half.sample*256),
+                    half.slice_half.value_or(route.at(half.sample).half))) bends.second=motion->first;
+        }
+        return bends;
+    };
+    const auto player_bends=half_bends(player);
     camera_heading_ = advance_heading(camera_heading_, previous_camera_position_, camera_position(),
-                                      camera_road.at(camera_before).path.bend, camera_road.at(camera_now).path.bend,
+                                      player_bends.first, player_bends.second,
                                       (player.bike.u8(0xc0) & 16) != 0);
     for (int seat = 1; seat < humans(); ++seat) {
         const auto& rider = riders_[size_t(human_rider(seat))];
-        const auto& route = *routes_[rider.half_mirror.route];
-        const size_t before=rider.crash_active ? rider.crash_actor.previous_sample : rider.previous_sample;
+        const auto bends=half_bends(rider);
         seat_heading_[size_t(seat)] =
             advance_heading(seat_heading_[size_t(seat)], previous_view[size_t(seat)], seat_camera(seat),
-                            route.at(before).path.bend, route.at(rider.half_mirror.sample).path.bend,
-                            (rider.bike.u8(0xc0) & 16) != 0);
+                            bends.first, bends.second, (rider.bike.u8(0xc0) & 16) != 0);
     }
     // 0x00454120 ring advance (terrain/BORR/DZHR draws) before 0x0044dd90.
     if (ring_) {

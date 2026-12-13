@@ -1,5 +1,34 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 13, 2026 — rider-half camera history
+
+Completed the pending camera-heading correction. Original0044b4dc/0044b507
+reads the rider half's retained +140/+13c slices and their raw bends. Native
+used flattened-route bends and borrowed the bike's previous-slice history.
+004067d0 copies both half pointers before later contacts can change the bike.
+HalfMirror now retains that history; camera and additional-seat heading use
+its physical bends. Crash-body and riding copy paths both preserve it.
+
+Snapshot state hashing and serialization include the new history. Native
+snapshot schema is8; peers must use matching builds. Decoder bounds checks
+cover the history and the round-trip regression explicitly retains it.
+The camera diagnostic now compares horizon angle as well as position/height.
+
+Evidence: build/pch-half-history-camera-heading-coverage.log matches all231
+saved camera observations, all28218 compared simulation/RNG ticks, and5780
+cached placement/height checks.2175 golden-only field names and161 sound-channel
+notes remain disclosed. This does not establish all-field or finish parity.
+Ten focused checks passed in build/pch-v1147-regression-gates.log; the final
+shared heading helper passed snapshot,snapshot-native and level5-gameplay in
+build/pch-v1147-final-history-gates.log. The saved rendering comparison clears
+SEA128 at15549 and next fails23733/frame23280,TREEW12:
+build/pch-half-history-render-replay.log,exit1. No golden changed.
+
+The owner reauthorized original captures on December13. None was needed for
+this step; continue the saved tree mismatch first. Working original remains
+E:/RR/ROADRASH.EXE, exact location. Installer execution is excluded.
+
+
 ## December 6, 2026 — real-merge grids, divider and scenery offset
 
 Fixed three distinct issues exposed by saved CANYN level5 scene12360/tick12446.

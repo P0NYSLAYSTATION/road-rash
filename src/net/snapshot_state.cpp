@@ -52,7 +52,7 @@ struct Archive {
     void value(NitroConfig& v){(*this)(v.recharge,v.boost,v.max,v.charges,v.minimum,v.tail);}
     void value(Attack& v){(*this)(v.timer,v.weapon,v.right,v.backhand,v.fired);}
     void value(CrashActor& v){(*this)(v.motion,v.animation,v.route,v.sample,v.previous_sample,v.slice_half,v.previous_slice_half);}
-    void value(Rider::HalfMirror& v){(*this)(v.position,v.lateral,v.height,v.velocity,v.speed,v.steer_rate,v.lat_vel,v.lat108,v.yaw,v.sample,v.route,v.slice_half);}
+    void value(Rider::HalfMirror& v){(*this)(v.position,v.lateral,v.height,v.velocity,v.speed,v.steer_rate,v.lat_vel,v.lat108,v.yaw,v.sample,v.route,v.slice_half,v.previous_sample,v.previous_slice_half);}
     void value(AiState& v){(*this)(v.target_x,v.target_position,v.target_speed,v.current_speed,v.current2,v.base_speed,v.replan_ticks,v.lane,v.bias,v.state,v.target_rider,v.target_step,v.nbr_ahead,v.nbr_behind,v.ov_ahead,v.ov_behind,v.rating,v.rating_tgt,v.ease,v.overtake_index,v.spd_a,v.spd_b,v.overtake_latched,v.overtake_type,v.overtake_position,v.reach,v.state_ticks,v.state_flag,v.kick_roll,v.backhand_roll,v.reaction,v.word_184);}
     void value(Rider& v){(*this)(v.bike,v.route,v.slot,v.rider_idx,v.sample,v.previous_sample,v.slice_half,v.previous_slice_half,v.wall_previous_sample,v.ai,v.cop,v.frozen,v.sched_last,v.sched_next,v.sched_interval,v.sched_live,v.bike_slice_present,v.half_slice_present,v.half_detached,v.parked,v.half_sched_last,v.half_sched_next,v.half_sched_interval,v.half_dt,v.live,v.virtual_local,v.virtual_section,v.half_lateral,v.half_position,v.half_speed,v.half_mirror,v.half_object,v.finish_distance,v.place,v.place_refresh,v.brain,v.finished,v.finish_controls_ended,v.result_code,v.finish_tick,v.crash_actor,v.crash_bike_animation,v.crash_active,v.half_frozen,v.crash_timer,v.colour,v.stamina,v.weapon,v.steal_until,v.hit_until,v.ride_animation,v.attack,v.contact_animation,v.nitro_charge,v.nitro_throttle,v.human,v.nitro_cfg,v.busted,v.nitro_count);}
     void value(TerrainPointState& v){(*this)(v.start,v.end,v.x,v.height,v.dx,v.dh);}
@@ -144,7 +144,7 @@ struct SnapshotStateCodec {
     }
     static void state(Archive& a,RaceState& copy){
         auto& r=*copy.race;
-        uint32_t schema=7;a(schema);if(schema!=7)throw std::runtime_error("Unknown snapshot schema");
+        uint32_t schema=8;a(schema);if(schema!=8)throw std::runtime_error("Unknown snapshot schema");
         a(r.countdown_started_,r.pace_band_tick_,r.actor_seat_,r.controls_,r.slot_ac_,r.box_draw_pending_,r.box_draw_camera_);
         a.vector(r.schedule_,32);
         uint32_t ground_count=uint32_t(r.ground_.size());a(ground_count);
@@ -173,6 +173,11 @@ struct SnapshotStateCodec {
         if(r.riders_.size()<size_t(r.humans()))throw std::runtime_error("Missing snapshot riders");
         for(const auto& rider:r.riders_){
             if(rider.route<0||rider.route>1||rider.sample>=r.routes_[rider.route]->size()||rider.previous_sample>=r.routes_[rider.route]->size()||rider.weapon<0||rider.weapon>3||rider.attack.weapon<0||rider.attack.weapon>3||rider.human>=r.humans()||rider.brain.state<0||rider.brain.state>9)throw std::runtime_error("Invalid snapshot rider");
+            const auto& half=rider.half_mirror;
+            if(half.route<0||half.route>1||half.sample>=r.routes_[half.route]->size()||
+               half.previous_sample>=r.routes_[half.route]->size()||
+               (half.previous_slice_half && *half.previous_slice_half>1))
+                throw std::runtime_error("Invalid snapshot rider-half history");
         }
         bool have=copy.traffic.has_value();a(have);if(have!=copy.traffic.has_value())throw std::runtime_error("Traffic configuration mismatch");
         if(have){auto& t=*copy.traffic;a(t.tick_,t.scheduled_tick_,t.free_rank_,t.controller_free_rank_,t.signal_free_rank_,t.signal_serial_,t.timers_,t.serial_,t.filled_,t.built_end_,t.zone_events_);a.vector(t.cars_,128);a.vector(t.controllers_,80);a.vector(t.signals_,320);a.vector(t.obstacles_,512);

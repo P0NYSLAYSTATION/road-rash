@@ -250,6 +250,10 @@ struct Rider {
         size_t sample = 0;
         int route = 0;
         std::optional<uint8_t> slice_half;
+        // 004067d0 copies +13c along with +140 before bike contacts can
+        // replace the bike's own previous slice. The camera reads the half.
+        size_t previous_sample = 0;
+        std::optional<uint8_t> previous_slice_half;
     };
     HalfMirror half_mirror;
     // Rider-half object image (0x00405990: 0x004387a0 from table 0x00463c10).

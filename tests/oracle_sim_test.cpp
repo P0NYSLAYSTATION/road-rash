@@ -750,13 +750,15 @@ static int replay_main(int argc, char** argv) {
                     const int32_t original_x=dump.memory.i32(0x004bc7d8);
                     const int32_t original_height=dump.memory.i32(0x004bc7dc);
                     const uint8_t original_half=dump.memory.u8(0x00473498);
+                    const int32_t original_horizon=dump.memory.i32(0x004bc7e8);
+                    const int32_t native_horizon=race.horizon_angle();
                     const bool same=position==original_position && camera.x+origin==original_x &&
-                        camera.height==original_height && half==original_half;
+                        camera.height==original_height && half==original_half && original_horizon==native_horizon;
                     if(!same) ++camera_mismatches;
                     std::cout<<"camera tick="<<tick<<" frame="<<dump.frame
                         <<" original="<<original_position<<','<<original_x<<','<<original_height<<','<<int(original_half)
                         <<" native="<<position<<','<<camera.x+origin<<','<<camera.height<<','<<int(half)
-                        <<" match="<<same<<'\n';
+                        <<" horizon="<<original_horizon<<'/'<<native_horizon<<" match="<<same<<'\n';
                 }
                 if(render_scene) {
                     if(race.camera_position()!=dump.memory.u32(0x004bc7e4) ||

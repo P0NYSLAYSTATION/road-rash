@@ -60,6 +60,8 @@ uint64_t state_hash(const RaceInstance& in) {
         f.i64(r.slice_half.value_or(255));
         f.i64(r.previous_slice_half.value_or(255));
         f.i64(r.half_mirror.slice_half.value_or(255));
+        f.i64(int64_t(r.half_mirror.previous_sample));
+        f.i64(r.half_mirror.previous_slice_half.value_or(255));
         f.i64(r.crash_actor.slice_half.value_or(255));
         f.i64(r.crash_actor.previous_slice_half.value_or(255));
         f.i64(r.ai);

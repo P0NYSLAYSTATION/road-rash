@@ -57,7 +57,8 @@ void Race::init_live_rider(Rider& r, int32_t interval) {
     r.virtual_local = int32_t(r.sample - r.virtual_section) * 256; // 0x00405990: slice +4
     const Bike& b = r.bike;
     r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
-                     b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half};
+                     b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
+                         r.previous_sample, r.previous_slice_half};
     // 0x00405c80 spawn words (spawn_brain repeats them for built riders).
     r.bike.i32(0x30c) = 600;
     r.bike.i32(0x310) = (((level_ * 5 + 0x2d) * 200) >> 8) * 600;
@@ -602,7 +603,8 @@ void Race::live_standings(Rider& r) {
     // its half.
     const Bike& b = r.bike;
     r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
-                     b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half};
+                     b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
+                         r.previous_sample, r.previous_slice_half};
     r.half_slice_present = r.bike_slice_present;
 }
 

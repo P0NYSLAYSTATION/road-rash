@@ -122,9 +122,14 @@ int main(int argc, char** argv) {
         for(int seat=0;seat<8;++seat)words[size_t(seat)]=rr::control_accelerate|((tick+seat)%40<20?rr::control_left:rr::control_right);
         original.race->step(words);
     }
+    original.race->riders()[0].half_mirror.previous_sample=17;
+    original.race->riders()[0].half_mirror.previous_slice_half=1;
     const auto bytes=rr::encode_snapshot_state(original);
     check(rr::apply_snapshot_state(restored,bytes),"portable snapshot decodes into independently constructed race");
     check(rr::state_hash(original)==rr::state_hash(restored),"all rider simulation state round-trips");
+    check(restored.race->riders()[0].half_mirror.previous_sample==17 &&
+          restored.race->riders()[0].half_mirror.previous_slice_half==1,
+          "rider-half previous physical slice survives snapshot encoding");
     for(int tick=0;tick<60;++tick){
         original.race->step(words);restored.race->step(words);
         check(rr::state_hash(original)==rr::state_hash(restored),"restored state continues with identical physics and RNG");
