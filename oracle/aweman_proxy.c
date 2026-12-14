@@ -1762,6 +1762,20 @@ static LONG CALLBACK render_capture_exception(EXCEPTION_POINTERS* e) {
         CONTEXT* c=e->ContextRecord;
         fprintf(g_out,"# capture-av eip=%08lx eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx active=%d nodes=%u\n",
             c->Eip,c->Eax,c->Ebx,c->Ecx,c->Edx,c->Esi,c->Edi,g_full_active,g_full_count);
+        HMODULE module = NULL;
+        char module_path[MAX_PATH] = {0};
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                (const char*)(uintptr_t)c->Eip, &module))
+            GetModuleFileNameA(module, module_path, sizeof module_path);
+        fprintf(g_out,"# capture-av module=%s base=%08lx offset=%08lx access=%lu address=%08lx esp=%08lx ebp=%08lx\n",
+            module_path,(unsigned long)(uintptr_t)module,c->Eip-(unsigned long)(uintptr_t)module,
+            e->ExceptionRecord->NumberParameters>0?(unsigned long)e->ExceptionRecord->ExceptionInformation[0]:0,
+            e->ExceptionRecord->NumberParameters>1?(unsigned long)e->ExceptionRecord->ExceptionInformation[1]:0,c->Esp,c->Ebp);
+        for (unsigned index=0;index<16;++index) {
+            const uintptr_t address=(uintptr_t)c->Esp+index*4;
+            if (!readable(address,4)) break;
+            fprintf(g_out,"# capture-av stack[%u]=%08lx\n",index,(unsigned long)(uint32_t)RD32(address));
+        }
         fflush(g_out);
     }
     return EXCEPTION_CONTINUE_SEARCH;

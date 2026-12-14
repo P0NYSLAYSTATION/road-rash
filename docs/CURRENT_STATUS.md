@@ -1,5 +1,101 @@
 # Current status and evidence
 
+## December 14, 2026 — traffic detail retention built and verified
+
+Retained scheduled car detail in the original object image (+80); rendering
+no longer recomputes it after crossing distance thresholds. Initial-1 resolves
+bank zero. Snapshot raw motion already carries the selector; state_hash includes
+active car selectors. Traffic threshold and snapshot regressions are included.
+Build succeeded after correcting const texture construction in the synthetic
+fixture. Ten affected tests pass,zero skips:
+build/napa-detail-regression-gates-20261214.log. CANYN retains all28218 compared
+ticks,231 windows,5780 placements/heights and58361 matching scene nodes:
+build/canyn-l5-latched-detail-presentation-20261214.log,exit0.
+
+NAPA clears the measured PICKUPS0 mismatch at14974/frame15000. It next fails
+on an extra crossing MUSTX0 sprite in that same frame. Diagnostic log:
+build/napa-l5-car-view-diagnostic-20261214.log,exit1. Vehicle7:position272769,
+lateral-294249,heading4194304,retained detail0,last think14973. No same-prefix
+original texture was found in that saved list. Its original ring node is
+3392e28; native physical/sample/visibility gating and actual drawn heading need
+further tracing. Do not suppress this node or alter the golden to pass. Original
+438610 checks drawn physical sub-slice identity at+54 before lateral bounds;
+original413ae0 reads drawn yaw+68. Native currently uses slice_half/sample and
+car.heading. These are leads,not confirmed causes. No further capture yet.
+
+The complete longer NAPA recording's simulation and55 player/camera windows
+pass on the pre-correction executable; the scene fix does not claim full NAPA
+rendering acceptance. All level5 recordings here end in wreck/arrest/explicit
+stop rather than finish. Full-race/all-field/every-frame parity remains open.
+
+Build and remote authorization remains the owner's explicit conversation-wide
+permission. Earlier claims of a fresh permission requirement were incorrect;
+they do not block continuing. Quota reserve is the active stop condition:stop
+at20% remaining in either five-hour or weekly window. Last check24% five-hour,
+54% weekly. No capture/game/test processes remain active. Working DLL hash
+ca7f2f65bf6d1550857556a27d65d4f44d7a6ca14c2be89b7c0f9affb6a47022 restored.
+Next concrete step: investigate the saved MUSTX0 mismatch with current diagnostics;
+no unchanged capture-driver reruns. Original car memory was absent from the
+saved scene blocks; targeted car draw-state instrumentation may be necessary if
+static tracing cannot resolve the visibility difference.
+
+## December 14, 2026 — scheduled traffic-animation detail correction (unbuilt)
+
+The second NAPA level5 recording is complete at32682 human ticks,seed1,
+outcome4 (arrest),not finish. Working E:/RR/AWEMAN32.DLL restored with its
+verified hash; no capture remains active. Immutable receipt:
+analysis/oracle/napa-l5-forward-driver5-20261214.tsv.receipt.json; trace SHA256:
+a9d736d7aab8a4c07595acf0235ce2bd66ca9fdf0b6a03fe71fd6ce7fc77398b.
+
+Existing executable at3d9f5b0 matches all32682 compared state/RNG ticks:
+build/napa-l5-driver5-simulation-20261214.log,exit0.1935 golden-only names and
+46 nondeterministic RPM notes remain disclosed. Separate player/camera check
+passes55 windows,1477 placements/heights and55 player nodes:
+build/napa-l5-driver5-player-camera-20261214.log,exit0.
+Full native-scene comparison fails14974/frame15000,PICKUPS0:
+build/napa-l5-driver5-presentation-camera-20261214.log,exit1.
+
+Original0044ef3b..0044ef86 computes detail in scheduled car think, using
+absolute position distance to004b7ef4 (view reference);00438509 copies the
+selected animation for drawing. Native traffic_car_node recomputed detail
+from current render distance. Pickup vehicle6 last thought at14973:pre-think
+position273281,view271976,distance1305. At saved draw14974:view272020,
+distance1261. It crossed0x500 between think and draw. Original RRAN frame1
+is44x17 with doubled size; native frame0 is87x33. With base scale31925,
+the original width2809400/top7296555 and native width2777475/top7328480 are
+reproduced exactly. Local arithmetic evidence:
+build/napa-pickup-detail-evidence-20261214.json. Original assembly:
+build/car-think-44e710-20261214.asm (its beginning; tail inspected directly),
+build/traffic-draw-446830-20261214.asm and build/actor-view-43af60-20261214.asm.
+
+Source correction retains the selected code in existing car.motion byte+80;
+initial-1 resolves bank0 as0043ae90 does. Scheduled think chooses before movement
+using the pre-driver view reference (ring camera minus0x100); drawing retains
+that choice. Existing Bike snapshot bytes already serialize it; state_hash now
+includes active cars' retained selectors. Added synthetic render-threshold and
+initial-bank regression, plus explicit snapshot round-trip assertion.
+Files:src/traffic.cpp,src/race_state.cpp,tests/traffic_test.cpp,
+tests/snapshot_test.cpp. git diff --check passes. These C++ edits are UNBUILT
+and their regressions UNEXECUTED; no rendering fix or passing replay is claimed
+for the changed source. No commit,push,installer build or release for this step.
+
+## December 14, 2026 — complete NAPA level-5 wreck recording matches
+
+The fresh capture napa-l5-finish-faultdiag-20261213 ended normally after18594
+contiguous human ticks,seed1,outcome5 (wreck),race_finished=false. It is a
+complete recording of an unsuccessful race, not finish-line evidence. The
+working E:/RR/AWEMAN32.DLL was restored and verified against the working hash.
+Original access violation at7691 did not recur; its cause remains unresolved.
+
+All18594 compared state/RNG ticks pass without reanchor; all31 saved native
+render-ring windows,911 cached placements/heights and7549 generated scene nodes
+match.1935 golden-only names and234 nondeterministic sound timing notes remain.
+Log: build/napa-l5-faultdiag-full-presentation-20261214.log,exit0. Source receipt:
+analysis/oracle/napa-l5-finish-faultdiag-20261213.tsv.receipt.json. Trace SHA256:
+bf97a42f569389ffff9191ad8ab5fea38bbcf21680d054e9f85c6e8ca075d9f7.
+This is saved-window native construction coverage, not every-frame pixels.
+
+
 ## December 13, 2026 — live family residency; saved CANYN scene pass
 
 Normal race drawing now resolves terrain/scenery selectors through the live

@@ -210,6 +210,7 @@ int main(int argc, char** argv) {
         auto& signal=const_cast<rr::IntersectionSignal&>(live.traffic->signals().back());
         signal.ground=-123;signal.half=1;signal.serial=987654;
         auto& physical_car = live.traffic->cars_mut().back();
+        physical_car.motion.u8(0x80) = 2; // scheduled animation detail survives a snapshot
         physical_car.slice_position = 123 * 256;
         physical_car.slice_half = 1;
         auto packet=rr::encode_snapshot_state(live);
@@ -217,6 +218,7 @@ int main(int argc, char** argv) {
         check(rr::apply_snapshot_state(copy,packet),"real course snapshot decodes");
         check(copy.traffic->cars().back().slice_position == physical_car.slice_position &&
               copy.traffic->cars().back().slice_half == 1, "traffic physical branch pointer round-trips");
+        check(copy.traffic->cars().back().motion.u8(0x80) == 2, "traffic animation detail round-trips");
         if(rr::state_hash(live)!=rr::state_hash(copy)) {
             auto first=live.race->snapshot(),second=copy.race->snapshot();
             for(size_t i=0;i<std::min(first.fields.size(),second.fields.size());++i)

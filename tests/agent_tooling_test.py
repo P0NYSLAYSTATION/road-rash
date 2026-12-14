@@ -86,6 +86,29 @@ class Tooling(unittest.TestCase):
         self.assertEqual(raw.read_bytes(), b'original scene')
         self.assertEqual(save.read_bytes(), bytes(range(160)))
 
+    def test_native_failure_keeps_recorded_inputs_and_scenes(self):
+        from oracle_windows import preserve_failed_capture
+        scratch=self.root/'scratch';scratch.mkdir()
+        failed=self.root/'failed';failed.mkdir()
+        contents={'capture-abc.tsv':b'incomplete original trace',
+                  'capture-abc.controls':b'1\n200\n',
+                  'capture-abc-scene12.raw':b'synthetic scene',
+                  'capture-abc.tsv-save.rrs':b'synthetic save',
+                  'process.log':b'synthetic fault'}
+        for name,data in contents.items():(scratch/name).write_bytes(data)
+        (scratch/'unrelated.raw').write_bytes(b'not this run')
+        artifacts=preserve_failed_capture(scratch,failed,'capture-abc')
+        self.assertEqual(len(artifacts),len(contents)+1)
+        for item in artifacts:
+            self.assertEqual((failed/item['file']).read_bytes(),contents[item['source']])
+            self.assertEqual(item['sha256'],hashlib.sha256(contents[item['source']]).hexdigest())
+            self.assertEqual((scratch/item['source']).read_bytes(),contents[item['source']])
+        self.assertTrue((failed/'partial.controls').is_file())
+        self.assertTrue((failed/'partial-scene12.raw').is_file())
+        self.assertEqual((failed/'capture-abc-scene12.raw').read_bytes(), b'synthetic scene')
+        self.assertFalse((failed/'unrelated.raw').exists())
+        self.assertFalse((failed/'receipt.json').exists())
+
     def test_recorded_controls_match_hexadecimal_replay_words(self):
         p = self.write('controls.tsv', trace(0).replace('controls\t1\n', 'controls\t512\n', 1))
         recorded = self.write('record.controls', '200\n1\n')
@@ -297,7 +320,12 @@ class Tooling(unittest.TestCase):
             Path(log).write_text('synthetic process log')
             Path(env['RR_ORACLE_OUT']).write_text(
                 '# rr-oracle 1\n' if outcome == 'partial' else trace().replace(EXE, digest))
-            return 8 if outcome == 'exit' else 0
+            if outcome == 'exit':
+                prefix = Path(env['RR_ORACLE_OUT']).with_suffix('')
+                prefix.with_suffix('.controls').write_bytes(b'1\n200\n')
+                prefix.with_name(prefix.name + '-scene0.raw').write_bytes(b'synthetic fault scene')
+                return 3221225477
+            return 0
 
         with patch('oracle_windows.runtime_profile', return_value={'runtime_exe_sha256': digest}), \
              patch('oracle_windows.instrument_live', instrument), \
@@ -316,7 +344,18 @@ class Tooling(unittest.TestCase):
                     self.assertEqual(args.output.read_text(), 'previous accepted')
                     self.assertEqual(state['phase'], 'restored')
                     self.assertEqual(ResourceClaims().list(), [])
-                    self.assertTrue(list((args.output.parent / 'failed-captures').glob('*/failure.json')))
+                    failures = list((args.output.parent / 'failed-captures').glob('*/failure.json'))
+                    self.assertEqual(len(failures), 1)
+                    failure = json.loads(failures[0].read_text())
+                    self.assertEqual(failure['aweman_instrumentation']['phase'], 'restored')
+                    self.assertEqual(failure['environment']['RR_ORACLE_SIM'], '1')
+                    if outcome == 'exit':
+                        self.assertEqual(failure['exit_code'], 3221225477)
+                        self.assertEqual((failures[0].parent/'partial.controls').read_bytes(), b'1\n200\n')
+                        self.assertEqual((failures[0].parent/'partial-scene0.raw').read_bytes(), b'synthetic fault scene')
+                    for artifact in failure['artifacts']:
+                        saved = failures[0].parent / artifact['file']
+                        self.assertEqual(hashlib.sha256(saved.read_bytes()).hexdigest(), artifact['sha256'])
             return
         for body in ['out.write_text("# rr-oracle 1\\n")\n',
                      'out.write_text(GOOD)\nraise SystemExit(8)\n']:

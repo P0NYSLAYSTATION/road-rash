@@ -3569,3 +3569,19 @@ CANYN trace first differed26570 when slot10 incorrectly woke with native bounds
 the native physical link helpers fixes the tracker traversal and clears all
 28218checked ticks. The synthetic merge at619 now requires both opposite-arm
 bounds, lower local319*256, and provides a red/green regression.
+
+
+## December 14, 2026 — traffic detail is selected at think time
+
+Original0044ef3b..0044ef86 computes detail in scheduled car think, using
+absolute position distance to004b7ef4 (view reference);00438509 copies the
+selected animation for drawing. Native traffic_car_node recomputed detail
+from current render distance. Pickup vehicle6 last thought at14973:pre-think
+position273281,view271976,distance1305. At saved draw14974:view272020,
+distance1261. It crossed0x500 between think and draw. Original RRAN frame1
+is44x17 with doubled size; native frame0 is87x33. With base scale31925,
+the original width2809400/top7296555 and native width2777475/top7328480 are
+reproduced exactly. Local arithmetic evidence:
+build/napa-pickup-detail-evidence-20261214.json. Original assembly:
+build/car-think-44e710-20261214.asm (its beginning; tail inspected directly),
+build/traffic-draw-446830-20261214.asm and build/actor-view-43af60-20261214.asm.

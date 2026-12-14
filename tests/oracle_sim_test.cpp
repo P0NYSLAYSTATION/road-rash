@@ -852,6 +852,21 @@ static int replay_main(int argc, char** argv) {
                                 }
                             }
                         }
+                        if(match==end && node.texture) {
+                            const auto library=rr::testlib::load_texture_library(assets,course_name);
+                            const auto prefix=node.texture->name.substr(0,4);
+                            for(const auto& want:dump.nodes) {
+                                const auto* candidate=library.find(want.hash,want.size);
+                                if(candidate && candidate->name.starts_with(prefix)) {
+                                    std::cerr<<"related original texture="<<candidate->name<<" frame="<<want.u32(0x34)<<" quad";
+                                    for(size_t v=0;v<8;++v)std::cerr<<' '<<int32_t(want.u32(0x44+v*4));
+                                    std::cerr<<'\n';
+                                }
+                            }
+                            for(const auto& car:setup.instance.traffic->cars()) if(car.active)
+                                std::cerr<<"native car vehicle="<<unsigned(car.vehicle)<<" pos="<<car.position<<" lat="<<car.lateral
+                                    <<" heading="<<car.heading<<" detail="<<unsigned(car.motion.u8(0x80))<<" last="<<car.last_tick<<'\n';
+                        }
                         if(match==end && !node.texture) {
                             std::cerr<<"native flat";for(auto value:points)std::cerr<<' '<<value;std::cerr<<"\n";
                             for(const auto& want:dump.nodes) if(want.bytes[0x66] && int32_t(want.u32(0x44))==points[0]) {

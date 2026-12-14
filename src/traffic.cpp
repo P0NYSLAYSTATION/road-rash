@@ -278,6 +278,8 @@ void TrafficSystem::init_car(Bike& body, int kind) const {
     auto object = car_template_;
     for (size_t i = 0; i < 6; ++i) object[17 + i] = kind_templates_[size_t(kind & 3)][i];
     init_object(body, object);
+    // 004467e0 initializes the animation selector before its first think.
+    body.u8(0x80) = 0xff; // animation +70, code byte +10
 }
 
 void TrafficSystem::place_car_motion(TrafficCar& car, const std::vector<RouteSample>& route) const {
@@ -722,6 +724,15 @@ void TrafficSystem::move(TrafficCar& car, const std::vector<RouteSample>& route,
         car.heading = approx_atan2(drift, error >> 8) * 0x10000;
         if (car.heading > 0x7fffff) car.heading -= 0x1000000;
         car.speed = std::min(target, wrap(int64_t(car.speed) + int64_t(car.dt) * rate));
+        // 0044ef3b..0044ef86 selects detail BEFORE the scheduled mover.
+        // 004b7ef4 is the view reference; the ring camera is one slice ahead.
+        // Retain the original +80 selector between thinks instead of changing
+        // RRAN dimensions on a render frame that crosses a detail threshold.
+        const auto& bank = library_->vehicles().at(car.vehicle).playback;
+        const int64_t distance = std::abs(int64_t(car.position) - (int64_t(camera_q8) - 0x100));
+        const uint8_t code = bank.size() > 2 && distance > 0xa00 && bank[2] ? 2
+                           : bank.size() > 1 && distance > 0x500 && bank[1] ? 1 : 0;
+        car.motion.u8(0x80) = code;
     }
     Bike& body = car.motion;
     body.i32(0x18) = car.dt;
@@ -1424,10 +1435,13 @@ std::optional<DrawNode> traffic_car_node(const Vehicle& vehicle, const TrafficCa
                                          int32_t ceiling, int32_t logical_width, int32_t blend_position_q8,
                                          int32_t blend_lateral_q8, bool use_blend) {
     if (vehicle.playback.size() != 3) return std::nullopt;
-    const int64_t distance = std::abs(int64_t(car.position) - camera_q8);
-    const size_t code = distance > 0xa00 && vehicle.playback[2]   ? 2
-                        : distance > 0x500 && vehicle.playback[1] ? 1
-                                                                  : 0;
+    // 00438509 copies the selected animation for drawing. Its detail code
+    // comes from the last 0044e710 think, independent of render interpolation.
+    const uint8_t selector = car.motion.u8(0x80);
+    // 0043ae90 resolves an initialized -1 selector through bank zero.
+    const size_t code = selector == 0xff ? 0 : selector;
+    if (code >= vehicle.playback.size()) return std::nullopt;
+    (void)camera_q8; // view distance does not select animation during drawing
     const auto& sequence = vehicle.playback[code];
     if (!sequence || sequence->empty()) return std::nullopt;
     const auto& a = near.road[road];

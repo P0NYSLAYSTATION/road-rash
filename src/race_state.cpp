@@ -73,6 +73,11 @@ uint64_t state_hash(const RaceInstance& in) {
         f.i64(r.parked);
         f.i64(r.live);
     }
+    if (in.traffic)
+        for (const TrafficCar& car : in.traffic->cars()) {
+            f.i64(car.active);
+            if (car.active) f.i64(car.motion.u8(0x80));
+        }
     if (in.pedestrians)
         for (const Pedestrian& p : in.pedestrians->pool()) {
             f.i64(p.active);

@@ -66,6 +66,41 @@ def collect_companions(scratch, tag, output_stem, controls):
         companions.append(target)
     return companions
 
+def preserve_failed_capture(scratch, failed, tag):
+    """Keep diagnostic inputs/scenes before TemporaryDirectory removes them.
+
+    The partial prefix is deliberately not published as an accepted capture.
+    Companion aliases match partial.tsv so offline diagnostic tools can read it.
+    """
+    scratch, failed = Path(scratch), Path(failed)
+    artifacts = []
+    for source in sorted(scratch.iterdir()):
+        if source.name == 'process.log':
+            name = source.name
+        elif source.name.startswith(tag) and source.suffix in {'.tsv', '.controls', '.raw', '.rrs'}:
+            name = 'partial' + source.name[len(tag):]
+        else:
+            continue
+        if not source.is_file():
+            continue
+        target = failed / name
+        shutil.copy2(source, target)
+        digest = sha256(target)
+        artifacts.append({'source': source.name, 'file': name,
+                          'bytes': target.stat().st_size, 'sha256': digest})
+        # Scene headers may embed the original randomized companion name.
+        # Keep that name too, without duplicating large raw dumps when possible.
+        if source.suffix == '.raw' and source.name != name:
+            embedded = failed / source.name
+            try:
+                os.link(target, embedded)
+            except OSError:
+                shutil.copy2(target, embedded)
+            artifacts.append({'source': source.name, 'file': source.name,
+                              'bytes': embedded.stat().st_size, 'sha256': digest})
+    return artifacts
+
+
 @contextlib.contextmanager
 def instrument_live(install,helper):
     from instrument_aweman import instrument
@@ -141,7 +176,7 @@ def capture(args):
         with tempfile.TemporaryDirectory(prefix='rr-oracle-native-') as temporary:
             scratch=Path(temporary);tag='capture-'+uuid.uuid4().hex;trace=scratch/(tag+'.tsv')
             log=scratch/'process.log';controls=scratch/(tag+'.controls')
-            instrumentation={};code=None;started=time.time()
+            instrumentation={};code=None;env={};started=time.time()
             try:
                 with instrument_live(install,args.live_hooks.resolve()) as instrumentation:
                     with working_registry(install) as registry_key:
@@ -176,9 +211,10 @@ def capture(args):
                 shutil.copy2(log,Path(receipt['trace']).parent/'process.log')
             except Exception as error:
                 failed=output.parent/'failed-captures'/tag;failed.mkdir(parents=True)
-                if log.exists():shutil.copy2(log,failed/'process.log')
-                if trace.exists():shutil.copy2(trace,failed/'partial.tsv')
+                artifacts=preserve_failed_capture(scratch,failed,tag)
                 atomic_json(failed/'failure.json',{'error':str(error),'exit_code':code,
+                    'requested_scenario':args.scenario, 'artifacts':artifacts,
+                    'environment':{k:v for k,v in env.items() if k.startswith('RR_ORACLE_')},
                     'aweman_instrumentation':dict(instrumentation)})
                 raise
     print(json.dumps(receipt,indent=2))

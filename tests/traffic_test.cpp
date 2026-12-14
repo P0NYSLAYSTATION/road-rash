@@ -26,6 +26,42 @@ static rr::RouteSample lane_sample(int32_t left_q8, int32_t right_q8) {
     return s;
 }
 
+// A car retains its scheduled detail even while render/view distance crosses
+// the threshold. Separate frames deliberately have distinguishable dimensions.
+static void test_car_animation_detail_latch() {
+    rr::Vehicle vehicle;
+    for(uint8_t code=0;code<3;++code) {
+        rr::ActorAnimationFrame descriptor;
+        descriptor.render[0]=code;
+        vehicle.playback.push_back(rr::ActorSequence{descriptor});
+        vehicle.views.push_back({rr::ActorGraphicsCell{code,0}});
+        rr::AnimationFrame frame;
+        frame.width=uint16_t(20+code*10);frame.height=10;
+        auto texture=std::make_shared<rr::CelTexture>();
+        texture->bounds={0,0,frame.width,frame.height};
+        frame.texture=std::move(texture);
+        vehicle.animation.frames.push_back(frame);
+    }
+    rr::TrafficCar car;car.position=0x500;
+    car.motion.u8(0x80)=1;
+    rr::RoadSlice near{},far{};near.depth=0x500;near.count=far.count=1;
+    rr::RouteSample sample;rr::Camera camera{0,0};
+    rr::DepthTable depths;depths.scale.assign(4352,65536);
+    for(int32_t view:{0,1,0x500,0x2000}) {
+        const auto node=rr::traffic_car_node(vehicle,car,near,far,0,sample,camera,depths,view,240*65536);
+        if(!node || node->texture!=vehicle.animation.frames[1].texture.get())
+            throw std::runtime_error("car render distance replaced the scheduled animation detail");
+    }
+    car.motion.u8(0x80)=2;
+    const auto far_node=rr::traffic_car_node(vehicle,car,near,far,0,sample,camera,depths,0,240*65536);
+    if(!far_node || far_node->texture!=vehicle.animation.frames[2].texture.get())
+        throw std::runtime_error("car ignored its next scheduled detail selection");
+    car.motion.u8(0x80)=0xff;
+    const auto initial=rr::traffic_car_node(vehicle,car,near,far,0,sample,camera,depths,0,240*65536);
+    if(!initial || initial->texture!=vehicle.animation.frames[0].texture.get())
+        throw std::runtime_error("initial car animation did not resolve bank zero");
+}
+
 static void test_configure() {
     rr::TrafficTimers t;
     traffic_configure(t, -25); // 0x0044dd00(-25): rate only
@@ -1664,6 +1700,7 @@ static void test_intersections_all_courses() {
 }
 int main() {
     try {
+        test_car_animation_detail_latch();
         test_configure();
         test_lane_count();
         test_library_choose();
