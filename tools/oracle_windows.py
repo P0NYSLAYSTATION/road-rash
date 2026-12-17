@@ -74,6 +74,7 @@ def preserve_failed_capture(scratch, failed, tag):
     """
     scratch, failed = Path(scratch), Path(failed)
     artifacts = []
+    errors = []
     for source in sorted(scratch.iterdir()):
         if source.name == 'process.log':
             name = source.name
@@ -84,21 +85,28 @@ def preserve_failed_capture(scratch, failed, tag):
         if not source.is_file():
             continue
         target = failed / name
-        shutil.copy2(source, target)
-        digest = sha256(target)
-        artifacts.append({'source': source.name, 'file': name,
-                          'bytes': target.stat().st_size, 'sha256': digest})
-        # Scene headers may embed the original randomized companion name.
-        # Keep that name too, without duplicating large raw dumps when possible.
+        try:
+            shutil.copy2(source, target)
+            digest = sha256(target)
+            artifacts.append({'source': source.name, 'file': name,
+                              'bytes': target.stat().st_size, 'sha256': digest})
+        except OSError as error:
+            errors.append({'source': source.name, 'file': name, 'error': str(error)})
+            continue
+        # Preserve the names embedded in scene headers. Prefer a hard link so
+        # a single large dump only occupies disk space once.
         if source.suffix == '.raw' and source.name != name:
             embedded = failed / source.name
             try:
-                os.link(target, embedded)
-            except OSError:
-                shutil.copy2(target, embedded)
-            artifacts.append({'source': source.name, 'file': source.name,
-                              'bytes': embedded.stat().st_size, 'sha256': digest})
-    return artifacts
+                try:
+                    os.link(target, embedded)
+                except OSError:
+                    shutil.copy2(target, embedded)
+                artifacts.append({'source': source.name, 'file': source.name,
+                                  'bytes': embedded.stat().st_size, 'sha256': digest})
+            except OSError as error:
+                errors.append({'source': source.name, 'file': source.name, 'error': str(error)})
+    return artifacts, errors
 
 
 @contextlib.contextmanager
@@ -211,9 +219,10 @@ def capture(args):
                 shutil.copy2(log,Path(receipt['trace']).parent/'process.log')
             except Exception as error:
                 failed=output.parent/'failed-captures'/tag;failed.mkdir(parents=True)
-                artifacts=preserve_failed_capture(scratch,failed,tag)
+                artifacts, preservation_errors = preserve_failed_capture(scratch, failed, tag)
                 atomic_json(failed/'failure.json',{'error':str(error),'exit_code':code,
                     'requested_scenario':args.scenario, 'artifacts':artifacts,
+                    'preservation_errors':preservation_errors,
                     'environment':{k:v for k,v in env.items() if k.startswith('RR_ORACLE_')},
                     'aweman_instrumentation':dict(instrumentation)})
                 raise

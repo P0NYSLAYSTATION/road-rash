@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -97,7 +98,8 @@ class Tooling(unittest.TestCase):
                   'process.log':b'synthetic fault'}
         for name,data in contents.items():(scratch/name).write_bytes(data)
         (scratch/'unrelated.raw').write_bytes(b'not this run')
-        artifacts=preserve_failed_capture(scratch,failed,'capture-abc')
+        artifacts, errors = preserve_failed_capture(scratch, failed, 'capture-abc')
+        self.assertEqual(errors, [])
         self.assertEqual(len(artifacts),len(contents)+1)
         for item in artifacts:
             self.assertEqual((failed/item['file']).read_bytes(),contents[item['source']])
@@ -108,6 +110,29 @@ class Tooling(unittest.TestCase):
         self.assertEqual((failed/'capture-abc-scene12.raw').read_bytes(), b'synthetic scene')
         self.assertFalse((failed/'unrelated.raw').exists())
         self.assertFalse((failed/'receipt.json').exists())
+
+    def test_native_failure_keeps_other_artifacts_when_a_copy_fails(self):
+        from oracle_windows import preserve_failed_capture
+        scratch = self.root / 'scratch'
+        failed = self.root / 'failed'
+        scratch.mkdir()
+        failed.mkdir()
+        (scratch / 'capture-abc-scene12.raw').write_bytes(b'scene')
+        (scratch / 'capture-abc.tsv').write_bytes(b'trace')
+        copy = shutil.copy2
+
+        def copy_unless_scene(source, destination):
+            if source.suffix == '.raw':
+                raise PermissionError('synthetic locked scene')
+            return copy(source, destination)
+
+        with patch('oracle_windows.shutil.copy2', side_effect=copy_unless_scene):
+            artifacts, errors = preserve_failed_capture(scratch, failed, 'capture-abc')
+
+        self.assertEqual([item['file'] for item in artifacts], ['partial.tsv'])
+        self.assertEqual((failed / 'partial.tsv').read_bytes(), b'trace')
+        self.assertEqual([item['file'] for item in errors], ['partial-scene12.raw'])
+        self.assertIn('synthetic locked scene', errors[0]['error'])
 
     def test_recorded_controls_match_hexadecimal_replay_words(self):
         p = self.write('controls.tsv', trace(0).replace('controls\t1\n', 'controls\t512\n', 1))
