@@ -13,6 +13,7 @@ struct ActorPose {
     int route = 0;
     bool visible = false;
     int32_t vertical_q8 = 0; // body height above physical ground; shadow ground remains separate
+    uint32_t spawn_serial = 0; // distinguishes traffic objects that reuse the same slot
 };
 struct ViewState {
     uint32_t camera_position_q8 = 0; // Race::camera_position()

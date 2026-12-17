@@ -1,5 +1,22 @@
 # Current status and evidence
 
+## December 17, 2026 — traffic interpolation across pool reuse
+
+Traffic poses now retain the existing spawn serial. A new occupant of a reused
+slot starts at its own pose, even when its longitudinal position is close to
+the former occupant. Interpolation continues across ticks for the same car.
+
+Six focused tests pass. The saved CANYN comparison still matches 28,218
+compared ticks, 231 render windows and 58,361 scene nodes. The same replay
+matches a pedestrian transition from standing to knocked down at tick 18126
+near the mounted player. The nearby saved frame omits the pedestrian sprite,
+so this establishes the state transition only.
+
+Offline checks also matched 13,110 compared ticks in the CANYN branch replay
+and 7,633 in the CANYN arrest replay. The 55 saved NAPA original draw lists
+reproduce their reference pixels with zero differences. The draw-list raster
+test starts with the original lists and the saved replays end before finish.
+
 ## December 17, 2026 — NAPA crossing-car visibility
 
 The extra MUSTX0 crossing car at tick 14974 came from a missing animation

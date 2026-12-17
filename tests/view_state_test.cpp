@@ -97,6 +97,17 @@ int main() {
     b.actors.push_back({2, 9000, 0, 0, 0, 0, 0, true}); // new car
     rr::blend_view(out, a, b, 32768);
     check(out.actors.size() == 2 && out.actors[1].position_q8 == 9000, "new actor drawn at b");
+    a.actors[0] = {2000, 5000, -30000, 0, 0, 0, 0, true};
+    b.actors[0] = {2000, 5100, 30000, 0, 0, 0, 0, true};
+    a.actors[0].spawn_serial = 8;
+    b.actors[0].spawn_serial = 9;
+    rr::blend_view(out, a, b, 32768);
+    check(out.actors[0].position_q8 == 5100 && out.actors[0].lateral_q8 == 30000,
+          "traffic slot reuse starts at the new car's pose");
+    b.actors[0].spawn_serial = 8;
+    rr::blend_view(out, a, b, 32768);
+    check(out.actors[0].position_q8 == 5050 && out.actors[0].lateral_q8 == 0,
+          "the same car still interpolates");
     std::cout << failures << " failures\n";
     return failures ? 1 : 0;
 }

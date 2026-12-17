@@ -75,6 +75,7 @@ void capture_view(ViewState& v, const Race& race, const TrafficSystem* traffic) 
             if (!cars[i].active) continue;
             ActorPose p;
             p.id = uint32_t(2000 + i);
+            p.spawn_serial = cars[i].serial;
             p.position_q8 = uint32_t(cars[i].position);
             p.lateral_q8 = cars[i].lateral;
             p.route = cars[i].slice_half;
@@ -110,8 +111,8 @@ void blend_view(ViewState& out, const ViewState& a, const ViewState& b, uint32_t
                 pa = &q;
                 break;
             }
-        if (!pa || !pa->visible || pa->route != pb.route) {
-            out.actors.push_back(pb); // new, gone-before, or route-changed: draw at b
+        if (!pa || !pa->visible || pa->route != pb.route || pa->spawn_serial != pb.spawn_serial) {
+            out.actors.push_back(pb);
             continue;
         }
         const uint32_t fwd = pb.position_q8 - pa->position_q8;
