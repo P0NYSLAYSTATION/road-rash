@@ -1,5 +1,19 @@
 # Current status and evidence
 
+## December 17, 2026 — NAPA crossing-car visibility
+
+The extra MUSTX0 crossing car at tick 14974 came from a missing animation
+hotspot. The importer previously supplied default zero coordinates, which
+made the traffic renderer emit a billboard. It now distinguishes an absent
+hotspot from an authored zero anchor and suppresses the absent case.
+
+The saved NAPA replay matches 32,682 compared ticks, 55 render windows and
+13,450 generated nodes. The saved CANYN replay still matches 28,218 compared
+ticks, 231 render windows and 58,361 nodes. Five focused tests pass.
+These recordings provide sampled rendering coverage and end before race finish.
+Logs are build/napa-l5-car-hotspot-20261217.log,
+build/canyn-l5-car-hotspot-20261217.log and build/car-hotspot-gates-20261217.log.
+
 ## December 14, 2026 — traffic detail retention built and verified
 
 Retained scheduled car detail in the original object image (+80); rendering

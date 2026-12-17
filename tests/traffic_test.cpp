@@ -60,6 +60,9 @@ static void test_car_animation_detail_latch() {
     const auto initial=rr::traffic_car_node(vehicle,car,near,far,0,sample,camera,depths,0,240*65536);
     if(!initial || initial->texture!=vehicle.animation.frames[0].texture.get())
         throw std::runtime_error("initial car animation did not resolve bank zero");
+    vehicle.animation.frames[0].has_hotspot = false;
+    if (rr::traffic_car_node(vehicle, car, near, far, 0, sample, camera, depths, 0, 240 * 65536))
+        throw std::runtime_error("car billboard drew with a missing hotspot");
 }
 
 static void test_configure() {

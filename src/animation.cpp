@@ -42,7 +42,8 @@ Animation read_animation(const std::vector<uint8_t>& bytes, uint32_t offset) {
         const size_t frame = size_t(offset) + 28 + size_t(i) * 28;
         AnimationFrame value;
         if (word(frame)) pointer(frame, 68);
-        if (word(frame + 8)) {
+        value.has_hotspot = word(frame + 8) != 0;
+        if (value.has_hotspot) {
             const size_t spot = pointer(frame + 8, 8);
             value.hotspot = {signed_word(spot), signed_word(spot + 4)};
         }

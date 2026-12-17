@@ -16,6 +16,7 @@ struct AnimationFrame {
     uint32_t collision_source_offset = 0; // byte offset into the reusable family buffer
     uint32_t flags = 0;
     uint16_t width = 0, height = 0;
+    bool has_hotspot = true;
 };
 struct Animation {
     std::vector<AnimationFrame> frames;

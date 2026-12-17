@@ -1459,6 +1459,9 @@ std::optional<DrawNode> traffic_car_node(const Vehicle& vehicle, const TrafficCa
     const auto selected = select_actor_view(sequence->front(), vehicle.views, angles.yaw, angles.roll);
     const auto& cell = vehicle.views.at(selected.group).at(selected.subframe);
     const auto& frame = vehicle.animation.frames.at(cell.frame);
+    // A missing hotspot suppresses the billboard (0043b1e8). A present
+    // hotspot at (0, 0) is a valid projection anchor.
+    if (!frame.has_hotspot) return std::nullopt;
     ActorProjection projection;
     projection.road_x = orientation.road_x;
     projection.far_x = b.road_x + camera.x;
