@@ -22,6 +22,7 @@ struct BuildingShoulderInput {
     HillStrip top;
     int32_t near_depth = 0, far_base_y = 0, near_base_y = 0, logical_width = 320;
     int32_t far_world_base_y = 0, near_world_base_y = 0;
+    bool opening_curb = false; // marking flag16, third block of0040bde0
 };
 using BuildingShoulderMaterial =
     std::function<const CelTexture*(uint8_t frame, int32_t width, int32_t height)>;

@@ -1510,6 +1510,13 @@ static void test_intersections() {
             system.signals()[size_t(c.signals[1])].phase != 2)
             throw std::runtime_error("first think phases");
         if (c.next_tick != 130) throw std::runtime_error("controller think interval 0x1e");
+        auto& retired = const_cast<rr::IntersectionController&>(c);
+        retired.pending_remove=true;
+        system.begin_schedule(route,camera+0x5100,random,101,true);
+        const auto& returned=system.signals();
+        if (!(returned[size_t(c.signals[3])].free_rank < returned[size_t(c.signals[0])].free_rank &&
+              returned[size_t(c.signals[1])].free_rank < returned[size_t(c.signals[2])].free_rank))
+            throw std::runtime_error("equal-position signal returns must follow newest-first list order");
     }
     // Crossing cars: spawned on an odd signal's wrap to phase 0 on a tick
     // with bit 3, (lane + 1) samples into the zone, 0x78000 to the side,

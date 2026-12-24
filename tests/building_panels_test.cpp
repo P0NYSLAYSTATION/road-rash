@@ -34,6 +34,26 @@ int main(int argc, char** argv) {
                fill[0].view_points[2].x!=80*65536 || fill[0].view_points[2].y!=120*65536)
                 throw std::runtime_error("Flat building ground must ignore side-street transition");
         }
+        // City L5 tick428: an entirely off-screen shoulder returned before
+        // its side-street opening cap. Check both mirrored viewport edges.
+        for (uint8_t side : {uint8_t(0), uint8_t(1)}) {
+            rr::BuildingShoulderInput shoulder;
+            shoulder.top.side=side;shoulder.near_depth=2000;
+            shoulder.top.far_depth=2100;shoulder.top.occlusion_row=240*65536;
+            shoulder.near_base_y=200*65536;shoulder.far_base_y=110*65536;
+            const int32_t x=side?700*65536:-400*65536;
+            shoulder.top.projected={{{x,100*65536},{x+10*65536,100*65536},
+                                      {x+10*65536,180*65536},{x,180*65536}}};
+            shoulder.opening_curb=true;
+            const auto result=rr::building_shoulder_nodes(shoulder,{0,150},{},
+                [&](uint8_t,int32_t,int32_t){return &texture;});
+            if(!result.empty())throw std::runtime_error("Rejected shoulder must also reject its opening curb");
+            // With no visible top, the original still reaches the third block.
+            shoulder.top.projected[0].y=190*65536;
+            const auto cap=rr::building_shoulder_nodes(shoulder,{0,150},{},
+                [&](uint8_t,int32_t,int32_t){return &texture;});
+            if(cap.empty())throw std::runtime_error("Opening curb must retain its original independent height gate");
+        }
         std::ifstream file(argc > 1 ? argv[1] : RR_SOURCE_DIR "/analysis/oracle/napa-building-fixtures.tsv");
         if (!file) {
             rr::Assets assets(rr::test::assets_root());

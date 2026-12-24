@@ -151,6 +151,13 @@ std::vector<DrawNode> building_shoulder_nodes(const BuildingShoulderInput& in, c
             out.push_back(node(curb.projected, texture,
                                {curb.far_depth, curb.far_depth, in.near_depth, in.near_depth}));
     }
+    if (in.opening_curb) {
+        // This is0040bde0's third block, after its whole-function viewport
+        // rejection. Emitting it in the caller bypasses that early return.
+        auto cap = side_street_curb_nodes(in.top.side, p[3].x, p[3].y, p[2].x,
+                                         in.near_base_y, in.top.occlusion_row, material);
+        out.insert(out.end(), cap.begin(), cap.end());
+    }
     return out;
 }
 

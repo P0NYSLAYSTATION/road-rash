@@ -1190,8 +1190,13 @@ bool TrafficSystem::begin_schedule(const std::vector<RouteSample>& route, int32_
         }
     std::stable_sort(returning_controllers.begin(), returning_controllers.end(),
                      [&](size_t a, size_t b) { return controllers_[a].position_q8 < controllers_[b].position_q8; });
-    std::stable_sort(returning_signals.begin(), returning_signals.end(),
-                     [&](size_t a, size_t b) { return signals_[a].position_q8 < signals_[b].position_q8; });
+    std::stable_sort(returning_signals.begin(), returning_signals.end(), [&](size_t a, size_t b) {
+        if (signals_[a].position_q8 != signals_[b].position_q8)
+            return signals_[a].position_q8 < signals_[b].position_q8;
+        //00437df0 unlinks in the retained position-list order. Equal-position
+        //signals were inserted newest first; pool-index order changes reuse.
+        return signals_[a].serial > signals_[b].serial;
+    });
     for (size_t i : returning_signals) {
         signals_[i].active = false;
         signals_[i].free_rank = ++signal_free_rank_;

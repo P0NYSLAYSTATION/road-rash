@@ -1,6 +1,7 @@
 #pragma once
 #include "frozen_state.hpp"
 #include "golden.hpp"
+#include "replay_render_clock.hpp"
 #include "pedestrians.hpp"
 #include "race.hpp"
 #include "race_setup.hpp"
@@ -84,7 +85,10 @@ struct FieldReplay {
     // original traffic while the car cadence (plan 10 Task 7) is unported.
     const bool cars_from_golden = ignore_cars && std::getenv("RR_FIELD_CARS_FROM_GOLDEN") != nullptr;
     bool frame_drawn(size_t index) const {
-        if (index + 1 >= g.frames.size()) return true;
+        const auto* next_frame = index + 1 < g.frames.size() ? &g.frames[index + 1] : nullptr;
+        if (const auto measured = recorded_frame_drawn(g.frames.front(), g.frames[index], next_frame))
+            return *measured;
+        if (!next_frame) return true;
         const auto player_half = [](const Frame& frame) {
             const auto count = frame.find("riders");
             if (count != frame.end()) {
@@ -1041,7 +1045,9 @@ struct FieldReplay {
                                                     "player.demo_hold",
                                                     "player.think",
                                                     "player.think_count",
-                                                    "ring.car_schema"};
+                                                    "ring.car_schema",
+                                                    "render.clock_schema",
+                                                    "render.preparations"};
         std::map<std::string, size_t> extras;
         for (const auto& key : observed) {
             if (used.count(key) || exact.count(key)) continue;

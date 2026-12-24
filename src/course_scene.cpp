@@ -1553,12 +1553,8 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
                     const auto side_material = [&](uint8_t frame, int32_t w, int32_t h) {
                         return material(road.section, road.local, path.side_flags[side], 5, frame, w, h);
                     };
+                    shoulder.opening_curb = (path.marking_flags & 0x10) != 0;
                     append(building_shoulder_nodes(shoulder, camera, depths, side_material));
-                    if (path.marking_flags & 0x10)
-                        append(side_street_curb_nodes(
-                            uint8_t(side), wrap(near.screen_x(r, side ? b.right : b.left)),
-                            road.hill[side].projected[0].y, road.hill[side].projected[0].x, b.screen_y,
-                            road.ceiling, side_material));
                     const int32_t shoulder_width = std::abs(side ? path.shoulder_right : path.shoulder_left);
                     if (path.marking_flags & 24) {
                         SideStreetInput street;

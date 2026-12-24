@@ -81,6 +81,7 @@ static FILE* g_input;
 static int g_input_exhausted_tick = -1;
 static int g_input_fallback_drive;
 static uint32_t g_sim_frames;
+static uint32_t g_render_preparations; // instrumentation-only frame clock
 static uint32_t g_player_human_calls;
 static int32_t g_initial_traffic_tick = -1;
 static int32_t g_initial_pedestrian_tick = -1;
@@ -525,6 +526,7 @@ static void dump_sim_tick(void) {
         rr_log("seed", g_seed);
         rr_log("solo", g_solo);
         if(g_solo) rr_log("probe.preserve_player_half",1);
+        rr_log("render.clock_schema", 1);
         if (g_knock_initial_tick) rr_log("input.knock_tick", g_knock_initial_tick);
         rr_log("ring.car_schema", 2); // byte offsets corrected from decompiler element indices
         rr_log("rng.counter_enabled", g_rand_counter_installed);
@@ -539,6 +541,7 @@ static void dump_sim_tick(void) {
     } else {
         fprintf(g_out, "frame\t%u\n", g_sim_frames);
     }
+    rr_log("render.preparations", g_render_preparations);
     if (g_police_fields) {
         char fields[4096];
         size_t size;
@@ -3580,6 +3583,9 @@ static void settle_view_families(void) {
     ExitProcess(8);
 }
 static void __fastcall hook_project(uint32_t a, int* b, int c, int* d, int e) {
+    // Record real frame preparation even when the player's position is
+    // unchanged, off-screen, or several simulation steps share one frame.
+    if (g_sim && g_race_started) ++g_render_preparations;
     if (g_view_pose >= 0 && g_race_started) {
         if (g_sim) ExitProcess(2); /* a posed component cannot be simulation evidence */
         const int target = g_view_pose + 256;
