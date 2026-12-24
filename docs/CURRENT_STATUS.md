@@ -1,5 +1,42 @@
 # Current status and evidence
 
+## December 24, 2026 — rider-half ground and stricter stored-scene checks
+
+The previously unconsumed player-half `terrain_ground` field exposed a mismatch
+at CANYN tick5748: original1, native0. Original004067f8..00406803 copies five
+dwords from bike+1c to half+1c, including ground+24. Native mirroring retained
+position/height/lateral but left ground in the half object stale. Birth,
+live initialization, scheduled riding/remount and legacy mirroring now copy it.
+Riding projection and captured presentation poses read the half ground;
+detached bikes keep their independent ground. The existing snapshot image
+already carries the corrected word; no wire-format change was required.
+
+Stored pedestrian checks now compare all loaded pedestrians, not only falls:
+animation, frame, queued selection, unsigned loop count and deadline. Original
+block+70 uses signed bytes+10/+11/+12, deadline dword+14 and loop byte+18.
+A local altered deadline is rejected at tick18155: original18158/native18157.
+Accepted recordings were unchanged. The long CANYN recording matches119 such
+states, including4 fall cursors; NAPA matches26, and the1987-tick crash matches10.
+
+The scene reader now rejects version4 files missing the mandatory object count,
+truncated payloads, half flags outside0/1 and unexpected trailing bytes.
+Version3 remains supported without the version4 extension. All476 existing
+level5 scene files pass strict structural parsing. Scene texture identity now
+also requires the original base-mip width/height and complete pixel payload;
+a matching prefix with a different row stride is no longer sufficient.
+
+No new captures or shutdown commands were issued. Complete level5 race,
+CITY/HIWAY/MEDLY, every-frame and visible mounted-player pedestrian-fall evidence
+remain unavailable in the saved corpus. Passing sampled scenes does not establish
+those missing cases or all-field/full-game parity.
+
+
+Final strict original-list pixel checks match all231 CANYN and55 NAPA saved
+frames with zero unmatched textures and zero differing pixels:
+`build/strict-texture-pixel-results.json`. These rasterize the original draw
+lists; the separate native-scene checks establish node construction in sampled
+windows. Neither is a completed level5 race or every-frame acceptance.
+
 ## December 24, 2026 — shared actor visibility and recorded frame timing
 
 Missing-anchor handling now runs in both shared actor projectors, covering

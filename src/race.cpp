@@ -292,6 +292,8 @@ Race::Race(std::vector<RouteSample> a, std::vector<RouteSample> b, const Physics
     // together): the camera reads the half image from the first tick.
     for (auto& r : riders_) {
         const Bike& b = r.bike;
+        // 004067f8..00406803 copies all five words +1c..+2c, including ground.
+        r.half_object.i32(0x24) = b.i32(0x24);
         r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
                          b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
                          r.previous_sample, r.previous_slice_half};
@@ -5243,6 +5245,8 @@ void Race::update_halves() {
     for (auto& r : riders_) {
         if (r.frozen || r.bike.i32(0x2f4) != 0) continue;
         const Bike& b = r.bike;
+        // 004067f8..00406803 copies all five words +1c..+2c, including ground.
+        r.half_object.i32(0x24) = b.i32(0x24);
         r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
                          b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
                          r.previous_sample, r.previous_slice_half};

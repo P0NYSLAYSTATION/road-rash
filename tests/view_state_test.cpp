@@ -22,10 +22,11 @@ int main() {
         rider.bike_slice_present=false;rider.half_slice_present=true;
         rider.bike.i32(0x1c)=40*256;rider.bike.i32(0x28)=1000;rider.bike.i32(0x60)=200;
         rider.half_mirror.position=41*256;rider.half_mirror.lateral=8680;rider.half_mirror.yaw=300;
+        rider.bike.i32(0x24)=77;rider.half_object.i32(0x24)=14;
         rr::ViewState captured;
         rr::capture_view(captured,race,nullptr);
         check(captured.actors[0].position_q8==41*256 && captured.actors[0].lateral_q8==8680 &&
-              captured.actors[0].roll==300 && captured.actors[0].visible,
+              captured.actors[0].roll==300 && captured.actors[0].height_q8==14 && captured.actors[0].visible,
               "riding presentation retains the half pose without predicting unscheduled movement");
         rider.half_mirror.lat108=-65536;rider.half_mirror.lat_vel=-128;
         rr::capture_view(captured,race,nullptr);
@@ -34,7 +35,7 @@ int main() {
         rider.crash_active=true;rider.bike_slice_present=true;
         rr::capture_view(captured,race,nullptr);
         check(captured.actors[0].position_q8==40*256 && captured.actors[0].lateral_q8==1000 &&
-              captured.actors[0].roll==200 && captured.actors[0].visible,
+              captured.actors[0].roll==200 && captured.actors[0].height_q8==77 && captured.actors[0].visible,
               "a detached crashed bike keeps its independent pose");
     }
     rr::ViewState a, b, out;

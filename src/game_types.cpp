@@ -263,7 +263,8 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
         // 004067d0 copies the riding half before contacts shove its bike.
         // Projection and interpolation must read that retained half pose.
         int32_t pos_q8 = riding ? rd.half_mirror.position : bike.i32(0x1c),
-                lat_q8 = riding ? rd.half_mirror.lateral : bike.i32(0x28), gnd_q8 = bike.i32(0x24),
+                lat_q8 = riding ? rd.half_mirror.lateral : bike.i32(0x28),
+                gnd_q8 = riding ? rd.half_object.i32(0x24) : bike.i32(0x24),
                 head = bike.i32(0x5c), roll = riding ? rd.half_mirror.yaw : bike.i32(0x60),
                 vertical_q8 = riding ? rd.half_mirror.height : bike.i32(0x20);
         if (view_ready) {

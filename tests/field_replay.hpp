@@ -493,6 +493,7 @@ struct FieldReplay {
         check(f, p + "position", m.position);
         check(f, p + "lateral", m.lateral);
         check(f, p + "height", m.height);
+        if (f.count(p + "terrain_ground")) check(f, p + "terrain_ground", r.half_object.i32(0x24));
         check(f, p + "velocity", m.velocity);
         check(f, p + "speed", m.speed);
         check(f, p + "steer_rate", m.steer_rate);

@@ -3585,3 +3585,20 @@ reproduced exactly. Local arithmetic evidence:
 build/napa-pickup-detail-evidence-20261214.json. Original assembly:
 build/car-think-44e710-20261214.asm (its beginning; tail inspected directly),
 build/traffic-draw-446830-20261214.asm and build/actor-view-43af60-20261214.asm.
+
+
+## December 24, 2026 — ground in the bike-to-half motion copy
+
+004067d0 returns without copying when bike+2f4 is nonzero. Otherwise,
+004067f8..00406803 copies five dwords from bike+1c to half+1c using rep movsl:
+position+1c, vertical offset+20, allocation ground+24, lateral+28 and slice+2c.
+Ground is part of the pre-contact half pose, rather than a render-time reread
+from the bike. Source: analysis/original-disassembly.txt, function004067d0.
+The saved CANYN level5 replay first exposes the omitted native ground at5748
+(player half scheduler slot3): original ground1, stale native half word0.
+The separately stored half word already participates in snapshots/state hashes.
+
+Animation block+70 layout was confirmed against original capture probes:
+signed animation/frame/queued bytes at+80/+81/+82, unsigned loop byte+88,
+and unsigned deadline dword+84. Pedestrian cursor-only comparisons omitted
+queued transitions and timing even when the current frame happened to agree.

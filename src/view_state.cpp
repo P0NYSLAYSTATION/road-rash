@@ -46,7 +46,7 @@ void capture_view(ViewState& v, const Race& race, const TrafficSystem* traffic) 
         p.id = uint32_t(i + 1);
         p.position_q8 = uint32_t(rd.crash_active ? rd.bike.i32(0x1c) : rd.half_mirror.position);
         p.lateral_q8 = rd.crash_active ? rd.bike.i32(0x28) : rd.half_mirror.lateral;
-        p.height_q8 = rd.bike.i32(0x24);
+        p.height_q8 = rd.crash_active ? rd.bike.i32(0x24) : rd.half_object.i32(0x24);
         p.vertical_q8 = rd.crash_active ? rd.bike.i32(0x20) : rd.half_mirror.height;
         p.heading = rd.bike.i32(0x5c);
         p.roll = rd.crash_active ? rd.bike.i32(0x60) : rd.half_mirror.yaw;

@@ -5,6 +5,7 @@
 #include "cel.hpp"
 #include "explode.hpp"
 #include "resource.hpp"
+#include "scene_dump.hpp"
 #include <map>
 #include <string>
 #include <vector>
@@ -19,9 +20,24 @@ inline uint32_t fnv(const uint8_t* p, size_t n) {
     return h;
 }
 
+// Equal pixel prefixes can belong to differently shaped mip surfaces. The
+// original resource header supplies the row stride and height used to sample it.
+inline bool matches_texture(const CelTexture& texture, const rr::scene::Node& node) {
+    if (texture.mips.empty() || !node.size) return false;
+    const auto& mip = texture.mips[0];
+    return uint32_t(mip.width) == node.resource_u32(0x20) &&
+           uint32_t(mip.height) == node.resource_u32(0x24) &&
+           mip.pixels.size() == node.size && fnv(mip.pixels.data(), mip.pixels.size()) == node.hash;
+}
+
 struct TextureLibrary {
     std::vector<CelTexture> textures;
     std::multimap<uint32_t, size_t> by_hash; // hash of the first `size` bytes is checked on lookup
+    const CelTexture* find(const rr::scene::Node& node) const {
+        for (const auto& texture : textures)
+            if (matches_texture(texture, node)) return &texture;
+        return nullptr;
+    }
     const CelTexture* find(uint32_t hash, uint32_t size) const {
         for (const auto& t : textures)
             if (!t.mips.empty() && size && t.mips[0].pixels.size() >= size &&

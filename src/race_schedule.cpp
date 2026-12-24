@@ -56,6 +56,8 @@ void Race::init_live_rider(Rider& r, int32_t interval) {
     r.virtual_section = section_start(road, r.sample);
     r.virtual_local = int32_t(r.sample - r.virtual_section) * 256; // 0x00405990: slice +4
     const Bike& b = r.bike;
+    // 004067f8..00406803 copies all five words +1c..+2c, including ground.
+    r.half_object.i32(0x24) = b.i32(0x24);
     r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
                      b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
                          r.previous_sample, r.previous_slice_half};
@@ -602,6 +604,8 @@ void Race::live_standings(Rider& r) {
     // 0x004067d0: an uncrashed bike copies its motion words and slice to
     // its half.
     const Bike& b = r.bike;
+    // 004067f8..00406803 copies all five words +1c..+2c, including ground.
+    r.half_object.i32(0x24) = b.i32(0x24);
     r.half_mirror = {b.i32(0x1c),  b.i32(0x28),  b.i32(0x20), b.i32(0xf4), b.i32(0xec), b.i32(0xf0),
                      b.i32(0x10c), b.i32(0x108), b.i32(0x60), r.sample,    r.route, r.slice_half,
                          r.previous_sample, r.previous_slice_half};

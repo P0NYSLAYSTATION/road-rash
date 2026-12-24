@@ -46,6 +46,10 @@ struct Node {
         return uint32_t(bytes[p]) | uint32_t(bytes[p + 1]) << 8 | uint32_t(bytes[p + 2]) << 16 |
                uint32_t(bytes[p + 3]) << 24;
     }
+    uint32_t resource_u32(size_t p) const {
+        return uint32_t(resource.at(p)) | uint32_t(resource.at(p + 1)) << 8 |
+               uint32_t(resource.at(p + 2)) << 16 | uint32_t(resource.at(p + 3)) << 24;
+    }
 };
 
 struct RiderObjects {
@@ -136,25 +140,24 @@ inline Dump load(const std::string& path) {
         d.nodes.push_back(std::move(n));
     }
     if (d.version == 4) {
-        // Rider/bike objects appended by dump_rider_objects: count, then per
-        // node {address, 0x340 bike bytes, half_ok, [0x340 rider-half bytes]}.
-        // Old v3 files end at the nodes; tolerate truncation as zero riders.
-        if (p < b.size()) {
-            const uint32_t riders = word();
-            for (uint32_t i = 0; i < riders; ++i) {
-                RiderObjects r;
-                r.address = word();
-                size_t at = take(0x340);
-                r.bike.assign(b.begin() + long(at), b.begin() + long(at + 0x340));
-                const uint32_t half_ok = word();
-                if (half_ok) {
-                    at = take(0x340);
-                    r.half.assign(b.begin() + long(at), b.begin() + long(at + 0x340));
-                }
-                d.riders.push_back(std::move(r));
+        // Version 4 always appends a count, even when there are no objects.
+        // A missing count is a truncated capture, not an empty actor list.
+        const uint32_t riders = word();
+        for (uint32_t i = 0; i < riders; ++i) {
+            RiderObjects r;
+            r.address = word();
+            size_t at = take(0x340);
+            r.bike.assign(b.begin() + long(at), b.begin() + long(at + 0x340));
+            const uint32_t half_ok = word();
+            if (half_ok > 1) throw std::runtime_error("Invalid scene half-object flag");
+            if (half_ok) {
+                at = take(0x340);
+                r.half.assign(b.begin() + long(at), b.begin() + long(at + 0x340));
             }
+            d.riders.push_back(std::move(r));
         }
     }
+    if (p != b.size()) throw std::runtime_error("Unexpected bytes after scene dump");
     return d;
 }
 } // namespace rr::scene

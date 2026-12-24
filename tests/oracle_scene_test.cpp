@@ -593,7 +593,7 @@ int native_terrain(const std::string& tsv, const rr::Assets& assets, bool check_
             if (s.u32(8) == 0x00466684) continue; // dynamic rider resource
             std::string name = s.bytes[0x66] ? "flat" + std::to_string(s.bytes[0x67]) : "";
             if (name.empty()) {
-                const auto* t = lib.find(s.hash, s.size);
+                const auto* t = lib.find(s);
                 name = t ? t->name : "?";
             }
             if (!include_statics && !terrain.count(name) && name.rfind("flat",0)!=0) {
@@ -610,9 +610,7 @@ int native_terrain(const std::string& tsv, const rr::Assets& assets, bool check_
             for (; it != range.second; ++it) {
                 const auto& n = it->second.node;
                 if (s.bytes[0x66] ? (!n.texture && n.flat_index && *n.flat_index == s.bytes[0x67])
-                                  : (n.texture && !n.texture->mips.empty() && s.size &&
-                                     n.texture->mips[0].pixels.size() >= s.size &&
-                                     rr::testlib::fnv(n.texture->mips[0].pixels.data(), s.size) == s.hash))
+                                  : (n.texture && rr::testlib::matches_texture(*n.texture, s)))
                     break;
             }
             if (it == range.second) {
@@ -832,7 +830,7 @@ int run(int argc, char** argv) {
                 n.texture = dynamic.back().get();
             } else if (s.bytes[0x66])
                 n.flat_index = s.bytes[0x67];
-            else if (!(n.texture = lib.find(s.hash, s.size))) {
+            else if (!(n.texture = lib.find(s))) {
                 std::string name;
                 for(size_t k=16;k<32 && s.resource[k];++k) name.push_back(char(s.resource[k]));
                 std::cerr<<"unresolved frame="<<f.at("scene.file")<<" name="<<name
