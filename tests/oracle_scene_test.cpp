@@ -822,7 +822,12 @@ int run(int argc, char** argv) {
             n.flip_v = s.bytes[0x65] != 0;
             if (s.u32(8) == 0x00466684) { // dynamic "Bob" resource (0x00466688 holds its address)
                 auto t = rr::rider_texture(sprites, int32_t(s.u32(0x38)), int32_t(s.u32(0x34)));
-                if (!t) continue;
+                if (!t) {
+                    std::cerr << "unresolved rider frame=" << f.at("scene.file")
+                              << " colour=" << s.u32(0x38) << " sprite=" << s.u32(0x34) << '\n';
+                    ++unmatched;
+                    continue;
+                }
                 dynamic.push_back(std::make_unique<rr::CelTexture>(std::move(*t)));
                 n.texture = dynamic.back().get();
             } else if (s.bytes[0x66])

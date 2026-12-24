@@ -307,8 +307,9 @@ void Race::load_pedestrian_looks() {
         if (!p.active) continue;
         // 00438509 copies +70 to +8c before 00440680 lazily loads
         // graphics. A newly loaded pedestrian has no drawn selection yet.
-        p.draw_animation=p.animation;
         p.pre_draw_resources = {p.loaded(), p.has(0), p.has(5)};
+        if (!render_frame_expected_) continue;
+        p.draw_animation=p.animation;
         if (p.loaded()) continue;
         if (p.body.sample < first || int64_t(p.body.sample) * 256 > int64_t(camera) + 0x1e00) continue;
         const auto& road = route_of(riders_[0]);

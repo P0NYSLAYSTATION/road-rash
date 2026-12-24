@@ -1365,7 +1365,7 @@ void Race::ring_statics(int32_t sample, uint32_t section, uint32_t local, const 
 }
 
 void Race::prepare_static_boxes() {
-    if(snapshot_authority_)return;
+    if(snapshot_authority_ || !render_frame_expected_)return;
     // 0x00438610 -> 0x0044b5f0/0x0044b630 load a slice's collision boxes on
     // its first draw. The frame drawn after this tick uses the ring camera
     // (DAT_004b6e5c, front - 0x5000) and reaches slices starting at most

@@ -636,6 +636,8 @@ class Race {
     uint64_t rng_draw_count() const { return rng_draw_count_; } // oracle diagnostic; not gameplay state
     void set_rng_state(uint32_t s) { seed_ = s; }
     void set_ticks(int32_t t) { ticks_ = t; } // oracle: align with the capture's absolute tick
+    // Oracle frame-clock input. Normal gameplay prepares one frame per tick.
+    void set_render_frame_expected(bool value) { render_frame_expected_ = value; }
     RaceSnapshot snapshot() const;
     int place(size_t rider) const;                   // 1-based race order (finished riders by finish tick)
     int last_target() const { return last_target_; } // rider most recently hit by the player
@@ -825,6 +827,7 @@ class Race {
     void contact_hazard(Rider&, int32_t hazard_lo_q8, int32_t hazard_hi_q8);
     void prepare_static_boxes(); // records this tick's frame draw (box loading), no simulation RNG
     void apply_static_boxes();   // the previous frame's draw loads its collision boxes
+    bool render_frame_expected_ = true;
     bool box_draw_pending_ = false;
     int32_t box_draw_camera_ = 0;
     bool sweep_statics(Rider&, Rider* half_owner = nullptr); // 0x004373f0 against the live ring slice

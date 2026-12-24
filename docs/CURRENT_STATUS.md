@@ -1,5 +1,49 @@
 # Current status and evidence
 
+## December 24, 2026 — shared actor visibility and recorded frame timing
+
+Missing-anchor handling now runs in both shared actor projectors, covering
+pedestrians and rotated actors as well as traffic. The raster verifier now fails
+if an original rider node cannot be resolved. A temporary invalid sprite probe
+failed with one unmatched node despite zero differing pixels, confirming the
+former silent omission. Accepted source recordings were preserved.
+
+Saved pedestrian fall checks compare the loaded knocked-down actor's animation
+code and frame cursor by serial and anchor. All four observed CANYN fall cursors
+match. A temporary altered cursor was rejected at tick18155.
+
+The old 820-tick cliff recording exposed resource availability differing at699.
+A fractional-position hypothesis failed earlier comparisons and was removed.
+The recording contains several simulation ticks per rendered frame. Replay now
+uses the drawn-position copy to supply frame-preparation timing, following the
+player half after a crash because its abandoned bike can leave the view.
+This supplies timing input and never imports actor state or changes the RNG anchor.
+The normal game retains its one-preparation-per-tick behavior. When drawn position
+is stationary, the pose signal cannot identify additional renders.
+
+The 820-tick replay now matches32 saved windows and6215 nodes. The1987-tick
+crash replay matches4 windows and1054 nodes. The long CANYN,NAPA and natural
+mounted-cliff checks still pass231,55 and22 windows respectively. All eight
+additional saved simulation fixtures pass, and the legacy level5 NAPA actor
+fixture matches56 actor nodes across4 frames. Together with the original
+cliff fixture in CTest, all13 saved level5 recordings pass their applicable checks.
+Twelve focused regressions pass without skips.
+
+Evidence:build/player-half-clock-final-gates.log;
+build/level5-player-half-final-results.json;
+build/postfall-player-half-clock.log;build/prefix-player-half-clock.log;
+build/canyn-player-half-clock.log;build/napa-player-half-clock.log;
+build/natural-player-half-clock.log;build/napa-actors-shared-anchor-final.log;
+build/pedestrian-cursor-rejection.log. Strict raster checks passed55 NAPA,
+231 CANYN and22 natural-cliff frames. The synthetic rejection probes stay local.
+
+Remaining evidence gaps include level5 CITY,HIWAY andMEDLY original race
+recordings, completed level5 races and a visible mounted-player pedestrian
+fall sequence. The available fall recording verifies state/cursors but omits
+the relevant pedestrian sprite from its nearby saved draw list. Full-game,
+all-field and every-frame parity remain open. Capture permission is paused.
+The owner removed the20% quota reserve and instructed that the PC stay on.
+
 ## December 17, 2026 — traffic interpolation across pool reuse
 
 Traffic poses now retain the existing spawn serial. A new occupant of a reused

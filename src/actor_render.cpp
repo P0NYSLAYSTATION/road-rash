@@ -35,7 +35,7 @@ ActorAngles actor_angles(const ActorOrientation& actor, int32_t camera_x) {
 std::optional<DrawNode> actor_node(const AnimationFrame& frame, const CelTexture* texture,
                                    const ActorProjection& actor, const Camera& camera,
                                    const DepthTable& depths, int32_t logical_width) {
-    if (!texture) return std::nullopt;
+    if (!texture || !frame.has_hotspot) return std::nullopt;
     const uint32_t index = (uint32_t(actor.depth) + actor.fraction) & ~1u;
     if (index / 2 >= depths.scale.size()) throw std::runtime_error("Actor projection depth outside table");
     const int32_t projection = depths.scale[index / 2];
@@ -114,7 +114,7 @@ std::optional<DrawNode> actor_node_rotated(const AnimationFrame& frame, const Ce
                                            const ActorProjection& actor, const Camera& camera,
                                            const DepthTable& depths, const std::vector<int32_t>& sin_table,
                                            int32_t roll, int32_t logical_width) {
-    if (!texture) return std::nullopt;
+    if (!texture || !frame.has_hotspot) return std::nullopt;
     const uint32_t index = (uint32_t(actor.depth) + actor.fraction) & ~1u;
     if (index / 2 >= depths.scale.size()) throw std::runtime_error("Actor projection depth outside table");
     const int32_t projection = depths.scale[index / 2];

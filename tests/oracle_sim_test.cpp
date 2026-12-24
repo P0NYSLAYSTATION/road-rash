@@ -642,6 +642,7 @@ static int replay_main(int argc, char** argv) {
     // comparing value snapshots neither advances them nor consumes randomness.
     std::multimap<int32_t,rr::scene::Dump> render_windows;
     size_t render_checked=0,render_props=0,render_nodes=0,camera_mismatches=0;
+    size_t pedestrian_fall_frames_checked = 0;
     bool render_ready=solo;
     if(render_ring) {
         const auto prefix=std::filesystem::path(file).stem().string()+"-scene";
@@ -759,6 +760,28 @@ static int replay_main(int argc, char** argv) {
                         <<" original="<<original_position<<','<<original_x<<','<<original_height<<','<<int(original_half)
                         <<" native="<<position<<','<<camera.x+origin<<','<<camera.height<<','<<int(half)
                         <<" horizon="<<original_horizon<<'/'<<native_horizon<<" match="<<same<<'\n';
+                }
+                if (render_scene && setup.instance.pedestrians) {
+                    for (const auto& original : dump.riders) {
+                        if (original.bike_i32(0xc4) != 0x20 || original.bike_i32(0x1e8) != 2 ||
+                            original.bike_i32(0x1e0) == 0) continue;
+                        const auto& pool = setup.instance.pedestrians->pool();
+                        const auto serial = uint16_t(original.bike_i32(0x1c4));
+                        const auto anchor = original.bike_i32(0x1c8);
+                        const auto native = std::find_if(pool.begin(), pool.end(), [&](const rr::Pedestrian& p) {
+                            return p.active && p.serial == serial && p.anchor == anchor;
+                        });
+                        const int expected_animation = int8_t(original.bike[0x80]);
+                        const int expected_frame = int8_t(original.bike[0x81]);
+                        if (native == pool.end())
+                            throw std::runtime_error("Knocked-down pedestrian missing at tick=" + std::to_string(tick));
+                        if (native->animation.animation != expected_animation || native->animation.frame != expected_frame)
+                            throw std::runtime_error("Pedestrian fall animation differs at tick=" + std::to_string(tick) +
+                                " serial=" + std::to_string(serial) + " original=" + std::to_string(expected_animation) +
+                                "/" + std::to_string(expected_frame) + " native=" +
+                                std::to_string(native->animation.animation) + "/" + std::to_string(native->animation.frame));
+                        ++pedestrian_fall_frames_checked;
+                    }
                 }
                 if(render_scene) {
                     if(race.camera_position()!=dump.memory.u32(0x004bc7e4) ||
@@ -1086,6 +1109,8 @@ static int replay_main(int argc, char** argv) {
             if(!render_windows.empty()) throw std::runtime_error("Uncompared original render-ring windows remain");
             std::cout<<render_checked<<" native render-ring windows, "<<render_props<<" original placements/heights identical, "<<render_nodes<<" generated scene nodes match\n";
         }
+        if (pedestrian_fall_frames_checked)
+            std::cout << pedestrian_fall_frames_checked << " saved pedestrian fall animation cursors match\n";
         if(render_camera && camera_mismatches) return 1;
         return result;
     }

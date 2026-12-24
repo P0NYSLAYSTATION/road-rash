@@ -1,5 +1,6 @@
 #include "test_assets.hpp"
 #include "traffic.hpp"
+#include "actor_render.hpp"
 #include <cstdlib>
 #include "race.hpp"
 #include "assets.hpp"
@@ -63,6 +64,12 @@ static void test_car_animation_detail_latch() {
     vehicle.animation.frames[0].has_hotspot = false;
     if (rr::traffic_car_node(vehicle, car, near, far, 0, sample, camera, depths, 0, 240 * 65536))
         throw std::runtime_error("car billboard drew with a missing hotspot");
+    rr::ActorProjection projection;
+    projection.depth = 0x500;
+    const auto& missing = vehicle.animation.frames[0];
+    if (rr::actor_node(missing, missing.texture.get(), projection, camera, depths) ||
+        rr::actor_node_rotated(missing, missing.texture.get(), projection, camera, depths, {}, 1))
+        throw std::runtime_error("shared actor projector drew a frame without an anchor");
 }
 
 static void test_configure() {

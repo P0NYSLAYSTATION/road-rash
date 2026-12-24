@@ -83,6 +83,29 @@ struct FieldReplay {
     // native cars (matched by creation order), so the riders see the
     // original traffic while the car cadence (plan 10 Task 7) is unported.
     const bool cars_from_golden = ignore_cars && std::getenv("RR_FIELD_CARS_FROM_GOLDEN") != nullptr;
+    bool frame_drawn(size_t index) const {
+        if (index + 1 >= g.frames.size()) return true;
+        const auto player_half = [](const Frame& frame) {
+            const auto count = frame.find("riders");
+            if (count != frame.end()) {
+                for (int64_t slot = 1; slot < count->second; ++slot) {
+                    const auto prefix = "rider." + std::to_string(slot) + ".";
+                    const auto think = frame.find(prefix + "think");
+                    if (think != frame.end() && think->second == 0x00434660) return prefix;
+                }
+            }
+            return std::string("rider.0.");
+        };
+        const auto& current = g.frames[index];
+        const auto& following = g.frames[index + 1];
+        const auto next = following.find(player_half(following) + "bike_44");
+        const auto position = current.find(player_half(current) + "position");
+        if (next == following.end() || position == current.end()) return true;
+        // The original copies +1c into drawn +44 when it prepares a frame.
+        // Follow the visible player half: a crashed bike can leave the view
+        // and retain an old +44 even while rendering continues.
+        return next->second == position->second;
+    }
     bool load_cars(const std::map<std::string, int64_t>& f) {
         std::vector<std::string> addrs;
         for (const auto& [key, value] : f)
@@ -873,6 +896,7 @@ struct FieldReplay {
         // Reproduce its countdown consumers before auditing the two streams.
         race().set_ticks(int32_t(tick0 - 1));
         const uint32_t rng_before = race().rng_state();
+        race().set_render_frame_expected(frame_drawn(0));
         race().countdown_step();
         const uint32_t captured_rng = uint32_t(h.at("rng"));
         std::cout << "RNG first-frame audit: seed " << h.at("seed") << " native " << race().rng_state()
@@ -909,7 +933,10 @@ struct FieldReplay {
         // Frame 0 is post tick 1: run the build tick natively, then every
         // countdown tick, comparing each frame.
         for (size_t i = 0; i < green; ++i) {
-            if (i != 0) race().countdown_step();
+            if (i != 0) {
+                race().set_render_frame_expected(frame_drawn(i));
+                race().countdown_step();
+            }
             if (frame(i)) return 1;
             if (frame_check && frame_check(i)) return 1;
         }
@@ -959,6 +986,7 @@ struct FieldReplay {
                    std::abs(int64_t(player.crash_actor.motion.i32(0x1c))-player.bike.i32(0x1c))>=256)
                     player.half_frozen=true; // same persistent null callback as sim_freeze_others
             }
+            race().set_render_frame_expected(frame_drawn(i));
             race().step(demo ? 0 : uint32_t(fc->second));
             const auto ft = f.find("tick");
             if (ft == f.end() || ft->second != tick0 + int64_t(i)) {
@@ -987,13 +1015,7 @@ struct FieldReplay {
             if (cars_from_golden && !load_cars(f)) return 1;
             // Per-frame hook 0x00434980: the player's rpm (see the solo replay).
             // Frame end, or crashed on the ground (direct 0x004349c0).
-            bool frame_ends = true;
-            if (i + 1 < g.frames.size()) {
-                const auto next44 = g.frames[i + 1].find("rider.0.bike_44");
-                const auto pos = f.find("rider.0.position");
-                if (next44 != g.frames[i + 1].end() && pos != f.end())
-                    frame_ends = next44->second == pos->second;
-            }
+            const bool frame_ends = frame_drawn(i);
             const Bike& pbike = race().riders()[0].bike;
             if (frame_ends || (pbike.i32(0x2f4) != 0 && pbike.i32(0x20) < 0x65))
                 update_engine_rpm(race().riders()[0].bike);
