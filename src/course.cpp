@@ -271,6 +271,7 @@ Course read_course(const std::vector<uint8_t>& bytes, bool prepare_race) {
         // CESR events, 0x00452690/0x00452710/0x004527d0. The initial
         // iterator has no active type until its first forward step.
         const size_t events = segments.u32(row + 0x24);
+        std::vector<CourseEvent> iterator_events;
         if (events) {
             segments.chunk(events, "CESR", 20, 12);
             const uint32_t n = segments.u32(events + 8);
@@ -285,11 +286,17 @@ Course read_course(const std::vector<uint8_t>& bytes, bool prepare_race) {
                 for (int v = 0; v < 3; ++v) e.params[v] = segments.byte(p + 9 + v);
                 section.events.push_back(e);
             }
+            iterator_events = section.events;
             if (prepare_race) prepare_course_events(section.events);
+            //00447d99 reduces the CESR count but leaves its record storage.
+            //00452690 still reads record0 when count==0. If preparation
+            //removed the only record, retain it for iterator sampling while
+            //keeping the logical events list empty (MEDLY section6).
+            if (!section.events.empty()) iterator_events = section.events;
             size_t k = 0;
-            for (uint32_t j = 0; !section.events.empty() && j < count; ++j) {
-                if (j && k + 1 < section.events.size() && section.events[k + 1].start <= int64_t(j)) ++k;
-                const auto& event = section.events[k];
+            for (uint32_t j = 0; !iterator_events.empty() && j < count; ++j) {
+                if (j && k + 1 < iterator_events.size() && iterator_events[k + 1].start <= int64_t(j)) ++k;
+                const auto& event = iterator_events[k];
                 const int64_t start = event.start, end = event.end;
                 auto& sample = section.samples[j];
                 for (int v = 0; v < 3; ++v) sample.event_parameters[v] = event.params[v];
@@ -388,8 +395,8 @@ Course read_course(const std::vector<uint8_t>& bytes, bool prepare_race) {
                                first.height_left = int32_t(q16[2] >> 16);
                                first.height_right = int32_t(q16[3] >> 16);
                            }, true);
-        if (!section.events.empty()) {
-            const auto& e = section.events.front();
+        if (!iterator_events.empty()) {
+            const auto& e = iterator_events.front();
             if (e.start <= 0 && e.end >= 0) {
                 first.event_type = uint8_t(e.raw_type + 1);
                 first.zone_end = e.end == 0 && first.event_type != 4 && first.event_type != 5 && first.event_type != 7;

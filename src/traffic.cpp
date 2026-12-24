@@ -1193,9 +1193,10 @@ bool TrafficSystem::begin_schedule(const std::vector<RouteSample>& route, int32_
     std::stable_sort(returning_signals.begin(), returning_signals.end(), [&](size_t a, size_t b) {
         if (signals_[a].position_q8 != signals_[b].position_q8)
             return signals_[a].position_q8 < signals_[b].position_q8;
-        //00437df0 unlinks in the retained position-list order. Equal-position
-        //signals were inserted newest first; pool-index order changes reuse.
-        return signals_[a].serial > signals_[b].serial;
+        //00437df0 follows the opposite link direction from drawing:
+        //equal-position signals return oldest first. City L5 pool reuse
+        //preserves old signal2 while old3/old0/old1 are allocated again.
+        return signals_[a].serial < signals_[b].serial;
     });
     for (size_t i : returning_signals) {
         signals_[i].active = false;

@@ -152,6 +152,18 @@ int main() {
         check(raw.sections.at(9).events.size() == 3 && raw.sections.at(9).forward_start->zone_end,
               "raw component mode retains the disc event removed by race preparation");
     }
+    {
+        const auto bytes = assets.read("DATA/COURSES/MEDLY.CRS");
+        const auto live = rr::read_course(bytes);
+        const auto raw = rr::read_course(bytes, false);
+        const auto& empty = live.sections.at(6);
+        check(raw.sections.at(6).events.size() == 1 && raw.sections.at(6).events[0].start == 0 &&
+                  raw.sections.at(6).events[0].end == 0 && empty.events.empty(),
+              "MEDLY section6 preparation removes the logical zero-length event");
+        check(empty.forward_start && empty.forward_start->event_type == 1 && empty.forward_start->zone_end &&
+                  empty.forward_start->event_start == 0 && empty.forward_start->event_end == 0,
+              "zero-count CESR iterator must retain its first record storage");
+    }
     size_t route_count = 0, dual_count = 0, event_count = 0;
     // Plan 17 prerequisites (docs/research/post-11a-2026-10-12/simulation-and-courses.md):
     // split-node census (sequence of choices keyed to split identity) and

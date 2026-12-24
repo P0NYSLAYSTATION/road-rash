@@ -157,6 +157,7 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
                     visible.push_back({car.position, i, true});
             }
         }
+    std::vector<Visible> pedestrian_heads;
     if (instance.pedestrians)
         for (size_t i = 0; i < instance.pedestrians->pool().size(); ++i) {
             const auto& p = instance.pedestrians->pool()[i];
@@ -166,8 +167,17 @@ std::vector<DrawNode> Game::rider_nodes(const RoadSlice& near, const RoadSlice& 
             const uint8_t half=p.body.slice_half.value_or(source.half);
             if(near.count==2 && half!=road) continue;
             if (p.active && registered(pos) && within_lateral(p.body.bike.i32(0x28)) && (pos >> 8) == near.sample && ((pos & 255) >= 128) == back)
-                visible.push_back({int32_t(pos), i, false, false, true});
+                pedestrian_heads.push_back({int32_t(pos), i, false, false, true});
         }
+    // Equal-position nodes are registered newest first by00438490. A pool
+    // slot is not a creation-order key after recycling (MEDLY L5 tick130).
+    if (instance.pedestrians) {
+        const auto& pool = instance.pedestrians->pool();
+        std::stable_sort(pedestrian_heads.begin(), pedestrian_heads.end(), [&](const Visible& a, const Visible& b) {
+            return pool[a.index].order > pool[b.index].order;
+        });
+        visible.insert(visible.end(), pedestrian_heads.begin(), pedestrian_heads.end());
+    }
     if(instance.traffic && assets.scene) {
         const auto& signals=instance.traffic->signals();
         std::vector<Visible> heads;
