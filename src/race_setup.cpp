@@ -384,6 +384,11 @@ RaceInstance build_race(const RaceAssets& assets, const std::vector<uint8_t>& ex
             return scene->base_terrain(sample.section, sample.local);
         });
         race->set_ground_layout(scene->terrain_section_sizes());
+        race->set_building_ground([scene](const RouteSample& sample, TerrainSlice& terrain,
+                                         const std::array<uint16_t,4>& families,
+                                         const std::function<uint32_t()>& random) {
+            scene->cache_building_ground(sample, terrain, families, random);
+        });
         race->set_authority_scenery([scene](const RouteSample& sample)->const std::vector<SceneryObject>&{return scene->objects(sample.section,sample.local);});
     }
     // 4. RNG state, then the track ring (0x004552e0 setup on the loaded state).

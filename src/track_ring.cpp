@@ -732,6 +732,22 @@ void TrackRing::build_half(SectionWalker& w, int32_t ring_q8, const ActorSink& s
     if (static_sink_) static_sink_(ring_q8 >> 8, node.link, local, statics);
 }
 
+void TrackRing::prepare_building_ground(int32_t camera, const BuildingGround& load) {
+    if (!load) return;
+    const int32_t first = std::max(0, camera >> 8);
+    for (int32_t sample = first; sample <= first + 32; ++sample) {
+        auto& cell = shoulders_[size_t(uint32_t(sample) & 127)];
+        if (!cell.count || (cell.position >> 8) != sample) continue;
+        for (uint8_t half = 0; half < cell.count; ++half) {
+            auto& cached = building_cache_index_[size_t(sample % 33)][half];
+            if (cached == sample) continue;
+            cached = sample; // all terrain kinds initialize the projected cache
+            if (cell.raw_ground[half].type == 0)
+                load(cell.samples[half], cell.raw_ground[half]);
+        }
+    }
+}
+
 void TrackRing::setup(int32_t camera, const Random& random, const ActorSink& sink) {
     family_enabled_ = false;
     family_synchronous_ = true;
@@ -748,6 +764,7 @@ void TrackRing::setup(int32_t camera, const Random& random, const ActorSink& sin
     }
     known_finish_ = 0;
     std::fill(shoulders_.begin(), shoulders_.end(), Shoulders{});
+    for (auto& entry : building_cache_index_) entry.fill(-1);
     closed_ends_ = std::make_shared<ClosedEnds>();
     windows_ = std::make_shared<WindowCache>();
     random_ = &random;

@@ -558,6 +558,40 @@ int main() {
         check(!terminal.unsupported() && terminal.diagnostic_state().front.position == 298 * 256,
               "terminal section can reverse without rebuilding its iterators");
     }
+    // Building metadata occupies the same words that a retained hill's
+    // forward interpolation reads, even when the neighbour is type0.
+    {
+        auto buildings = synthetic_course();
+        buildings.sections[0].terrain.kind = rr::TerrainDefinition::Kind::building;
+        rr::TrackRing cache(buildings, 0);
+        cache.setup(50 * 256, random, {});
+        int loads = 0;
+        auto load = [&](const rr::RouteSample&, rr::TerrainSlice& terrain) {
+            ++loads;
+            terrain.points[1][1] = 960;
+            terrain.points[3][1] = 1;
+        };
+        cache.prepare_building_ground(50 * 256, load);
+        const int first_loads = loads;
+        const auto projected = cache.cached_building_ground(50 * 256, 0);
+        check(projected && projected->points[1][1] == 960,
+              "rendering reads the same initialized physical metadata as physics");
+        check(!cache.cached_building_ground((50 + 128) * 256, 0),
+              "rendering cannot borrow a recycled slot's stale metadata");
+        check(first_loads > 0, "visible buildings initialize resource aliases");
+        cache.prepare_building_ground(50 * 256, load);
+        check(loads == first_loads, "unchanged projected cache does not reload resources");
+        const auto terrain = cache.retained_ground(50 * 256, 0);
+        check(terrain && terrain->type == 0 && terrain->points[1][1] == 960 &&
+                  terrain->points[3][1] == 1,
+              "building height and zero-pixel flag share physical hill storage");
+        auto saved = cache;
+        cache.prepare_building_ground(51 * 256, load);
+        const int before_restore = loads;
+        saved.prepare_building_ground(50 * 256, load);
+        check(loads == before_restore && saved.retained_ground(50 * 256, 0)->points[1][1] == 960,
+              "ring snapshot retains both cache keys and physical alias contents");
+    }
     if (failures) return 1;
     std::cout << "track ring ok\n";
     return 0;

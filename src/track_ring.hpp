@@ -233,6 +233,22 @@ class TrackRing {
         sample.path.shoulder_right = s.edges[half][1] - sample.offset - sample.path.right;
         return sample;
     }
+    std::optional<TerrainSlice> retained_ground(int32_t position, uint8_t half) const {
+        const auto& cell = shoulders_[size_t((uint32_t(position) >> 8) & 127)];
+        if (half > 1 || !(cell.motion_valid & (1u << half))) return std::nullopt;
+        return cell.raw_ground[half];
+    }
+    std::optional<TerrainSlice> cached_building_ground(int32_t position, uint8_t half) const {
+        if (position < 0 || half > 1) return std::nullopt;
+        const int32_t sample = position >> 8;
+        const auto& cell = shoulders_[size_t(uint32_t(sample) & 127)];
+        if (!cell.count || (cell.position >> 8) != sample ||
+            building_cache_index_[size_t(sample % 33)][half] != sample ||
+            cell.raw_ground[half].type != 0) return std::nullopt;
+        return cell.raw_ground[half];
+    }
+    using BuildingGround = std::function<void(const RouteSample&, TerrainSlice&)>;
+    void prepare_building_ground(int32_t camera, const BuildingGround&);
     // Presentation reads only the live occupant of a physical slot. The
     // retained_sample API deliberately also exposes discarded/stale halves to
     // physics; those must never become the visible common road.
@@ -363,6 +379,8 @@ class TrackRing {
     };
     // Keep physical slot state off the stack; ring copies still own their slots.
     std::vector<Shoulders> shoulders_ = std::vector<Shoulders>(128);
+    // 00444630's projected resource caches are indexed by source sample %33.
+    std::array<std::array<int32_t, 2>, 33> building_cache_index_{};
     struct TrackerRef {
         uint8_t slot = 0, half = 0;
         bool operator==(const TrackerRef&) const = default;

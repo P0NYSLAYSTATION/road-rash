@@ -5801,3 +5801,93 @@ Current live verification:build/capture-medly-l5-live-extended-20261224.py;
 log:build/capture-medly-l5-live-extended-20261224.log. Do not declare it successful
 before its actual outcome and receipt are known. Latest owner instruction:
 captures allowed, keep working, NO SHUTDOWN. This supersedes the earlier request.
+
+
+December24 capture-driver repair follow-up: removed the optional recorded-prefix
+EOF handoff from oracle/aweman_proxy.c and disabled the remaining local prefix
+launchers. Existing live wrapper has no input-file settings. No helper rebuild,
+new capture, remote action, or shutdown. Source diff whitespace check passes.
+Continued offline MEDLY level5 investigation: existing executable still fails
+at tick6639, pedestrian ground original134/native7. Saved original physical
+forward slot contains nonzero terrain-alias words despite type0. Applying its
+960 word in the type4 interpolation exactly reconstructs134 (native zero gives7).
+This establishes the relevant physical data difference, not a verified physics
+fix or the writer/lifetime of the alias. Details and next source investigation:
+docs/agent-handoffs/parity-city-medly-corrections-20261224.md. Latest supplied
+AGENTS instruction prohibits builds and remote changes without explicit new
+authorization; neither was performed. No full-race parity claim.
+
+
+## Local implementation draft: building aliases and physical ground
+
+The objective remains 100% whole-game parity. This is one unverified local
+correction, not completion of that objective or a measured parity fix.
+
+Implemented local source changes in course_scene, track_ring, race,
+race_pedestrians, race_setup, snapshot_state, and related headers:
+- Physical-slot building resource loads write height into point0/1 Y and the
+  original zero-pixel flag into point2/3 Y (450ab0 returns pixel==0).
+- Source sample modulo33 resource cache indices suppress duplicate loads;
+  setup initializes them to-1. Retained terrain is exposed for movement and
+  allocation, including the right-forward branch at split entry.
+- Prior-frame preparation captures resident family IDs and applies loads on
+  the following step, preserving the fallback RNG draw's position relative
+  to pre-render oracle snapshots. The missing-group path consumes random&3,
+  resolves the first FAM resource's category1 fallback, and only then uses
+  original1204 when no group resolves. Height<17 clears selector to255.
+- Snapshot state includes cache keys and pending family IDs; schema9 rejects
+  schema8 rather than misdecoding the changed layout. No release published.
+- Added source tests for cache reuse/copy state and the measured134-versus7
+  terrain interpolation. These tests are NOT compiled or executed yet.
+
+Static checks: git diff --check passes. No new desktop captures, builds,
+installer executions, commits, pushes or shutdown. Existing binaries predate
+this draft and cannot verify it. Latest user-supplied AGENTS prohibition on
+compilation and remote actions still applies; prior standing permission does
+not override that newer instruction.
+
+Review/verification required before acceptance: compile the changed targets;
+run focused terrain/track-ring/snapshot tests; replay MEDLY live13005 capture
+with render presentation; then saved long CANYN/NAPA and other level5 captures.
+Verify projection reach and opposite-branch visibility against original saved
+scenes: the current cache walk is33 physical rows, and its ordering/visibility
+has not been measured. Verify first-FAM fallback selection from saved original
+memory and its RNG calls; recovered dispatch supports the implementation but
+no native execution of this draft has established it. Review physical terrain
+reads for wall/tunnel and split regressions. Do not relax goldens to accept it.
+Do not restart the retired prefix playback capture arrangement.
+
+
+## December 26, 2026 — physical building caches and terrain interpolation
+
+The local correction now passes the13,005-tick MEDLY level5 arrest recording
+and all43 sampled scene windows:1,669 placements/heights and10,716 scene nodes.
+Both the tick6639 pedestrian ground mismatch and tick12700 building endface
+mismatch are cleared on the compared fields. Golden-only2584 fields remain
+outside that comparison, and13 nondeterministic RPM timing notes are disclosed.
+This is not finish-line, every-frame, all-field, or whole-game acceptance.
+
+Original0040b8e0 writes building heights to physical sub-slice+f4/+fc and zero-pixel
+flags to+104/+10c. Hill interpolation reads those same words across terrain kinds.
+Native now preserves this physical cache for movement/allocation and building
+projection, with projected cache indices and prior-frame family state retained
+in snapshots. Snapshot schema9 requires matching peer builds. Missing resources
+consume the original fallback RNG draw before selecting the first-family fallback.
+
+Nine focused CTests pass, zero skips. Existing City/Hiway/MEDLY L5 render checks
+remain green. Long CANYN28,218ticks/231windows/58,361nodes and NAPA32,682ticks/
+55windows/13,450nodes remain green. Source-build and validation evidence:
+build/build-building-alias-20261224.log;build/building-alias-final-gates.log;
+build/medly-building-cached-render-parity.log;
+build/canyn-l5-forward-branches-20261130-building-alias.log;
+build/napa-l5-forward-driver5-20261214-building-alias.log.
+Compilation database preflight is healthy842entries; this does not prove client
+LSP loading. Temporary quad diagnostics were removed before the final build.
+
+Removed the recorded-prefix EOF handoff extension from the capture helper;
+disabled its local launchers. Rebuilt helper at oracle/build-windows-live-clean
+and live wrappers use it without an input-file override. Original installation
+remains E:/RR. A new original Hiway level5 seed2 live capture is underway to
+extend coverage; it is not yet accepted evidence. The full-game parity task
+continues. Latest owner request is work to quota exhaustion, then shutdown;
+a thread-specific quota monitor is active. No installer execution.

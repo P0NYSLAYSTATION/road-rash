@@ -1375,6 +1375,9 @@ void Race::prepare_static_boxes() {
     // (traffic-field slice capture: every rider slice with start <= previous
     // camera + 0x1e00 loaded, none beyond, none before the first frame).
     // Fixed simulation preparation, so render frequency cannot change contacts.
+    if (ring_)
+        for (uint8_t slot = 0; slot < 4; ++slot)
+            box_draw_families_[slot] = ring_->resident_family(slot);
     box_draw_pending_ = true;
     box_draw_camera_ = ring_ ? ring_->front_q8() - 0x5000 : int32_t(camera_position());
 }
@@ -1383,6 +1386,13 @@ void Race::apply_static_boxes() {
     if(snapshot_authority_)return;
     if (!box_draw_pending_) return;
     box_draw_pending_ = false;
+    // Apply prior-frame resource loads before this tick's simulation. Their
+    // fallback RNG draw must not precede the prior tick's oracle snapshot.
+    if (ring_ && building_ground_)
+        ring_->prepare_building_ground(box_draw_camera_,
+            [this](const RouteSample& sample, TerrainSlice& terrain) {
+                building_ground_(sample, terrain, box_draw_families_, [this] { return random(); });
+            });
     const int64_t camera = std::max<int32_t>(box_draw_camera_, 0);
     const int64_t reach = camera + 0x1e00;
     for (size_t k = 0; k < 2; ++k) {
@@ -2618,7 +2628,17 @@ void Race::vertical(Rider& r, Rider* half_owner) {
         // 0x00439b10 case4 follows sub-slice +0x0c. At a split
         // the common road's right-forward link is physical half1.
         if (next.dual && next.event == RoadEvent::split) next = route_half(next, 1);
-        ground = terrain_height(this->ground(current), slice_path(current, current_sample), this->ground(next),
+        auto current_ground = this->ground(current);
+        auto next_ground = this->ground(next);
+        if (const auto* ring = live_schedule_ ? nearest_ring(b.i32(0x1c)) : nullptr) {
+            const uint8_t half = r.slice_half.value_or(current.half);
+            if (const auto retained = ring->retained_ground(int32_t(r.sample * 256), half))
+                current_ground = *retained;
+            const auto link = ring->forward_slice(int32_t(r.sample * 256), half);
+            const uint8_t next_half = next.dual && next.event == RoadEvent::split ? uint8_t(1) : link.second;
+            if (const auto retained = ring->retained_ground(link.first, next_half)) next_ground = *retained;
+        }
+        ground = terrain_height(current_ground, slice_path(current, current_sample), next_ground,
                                 slice_path(next, next_sample),
                                 b.i32(0x28) - current.offset * 256, uint8_t(b.i32(0x138)),
                                 next.offset - current.offset, current.offset);

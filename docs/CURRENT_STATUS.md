@@ -1,5 +1,39 @@
 # Current status and evidence
 
+## December 26, 2026 — physical building caches and terrain interpolation
+
+The local correction now passes the13,005-tick MEDLY level5 arrest recording
+and all43 sampled scene windows:1,669 placements/heights and10,716 scene nodes.
+Both the tick6639 pedestrian ground mismatch and tick12700 building endface
+mismatch are cleared on the compared fields. Golden-only2584 fields remain
+outside that comparison, and13 nondeterministic RPM timing notes are disclosed.
+This is not finish-line, every-frame, all-field, or whole-game acceptance.
+
+Original0040b8e0 writes building heights to physical sub-slice+f4/+fc and zero-pixel
+flags to+104/+10c. Hill interpolation reads those same words across terrain kinds.
+Native now preserves this physical cache for movement/allocation and building
+projection, with projected cache indices and prior-frame family state retained
+in snapshots. Snapshot schema9 requires matching peer builds. Missing resources
+consume the original fallback RNG draw before selecting the first-family fallback.
+
+Nine focused CTests pass, zero skips. Existing City/Hiway/MEDLY L5 render checks
+remain green. Long CANYN28,218ticks/231windows/58,361nodes and NAPA32,682ticks/
+55windows/13,450nodes remain green. Source-build and validation evidence:
+build/build-building-alias-20261224.log;build/building-alias-final-gates.log;
+build/medly-building-cached-render-parity.log;
+build/canyn-l5-forward-branches-20261130-building-alias.log;
+build/napa-l5-forward-driver5-20261214-building-alias.log.
+Compilation database preflight is healthy842entries; this does not prove client
+LSP loading. Temporary quad diagnostics were removed before the final build.
+
+Removed the recorded-prefix EOF handoff extension from the capture helper;
+disabled its local launchers. Rebuilt helper at oracle/build-windows-live-clean
+and live wrappers use it without an input-file override. Original installation
+remains E:/RR. A new original Hiway level5 seed2 live capture is underway to
+extend coverage; it is not yet accepted evidence. The full-game parity task
+continues. Latest owner request is work to quota exhaustion, then shutdown;
+a thread-specific quota monitor is active. No installer execution.
+
 ## December 24, 2026 — City signal reuse and Sierra Nevada parity corrections
 
 The saved City3147-tick and MEDLY12000-tick recordings now pass native simulation

@@ -35,6 +35,9 @@ class CourseScene {
     CourseScene(const Assets&, const std::vector<uint8_t>& exe, const Course&, const std::string& course_name,
                 uint32_t terrain_seed = 1, int level = 0);
     const TerrainSlice& terrain(uint32_t section, uint32_t local) const;
+    // 0040b8e0: resource metadata aliases the physical hill point words.
+    void cache_building_ground(const RouteSample&, TerrainSlice&,
+                               const std::array<uint16_t, 4>& families, const std::function<uint32_t()>& random) const;
     void cache_static_ground(const RouteSample&, const RouteSample&, RingStatics&, const TerrainSlice&,
         const TerrainSlice&,const RouteSample* right=nullptr,const TerrainSlice* right_terrain=nullptr) const;
     // Oracle fixtures: replace one sample's terrain values (e.g. those an
@@ -140,6 +143,7 @@ class CourseScene {
     };
     std::vector<FamilyTimeline> family_timelines_;
     std::map<uint32_t, Family> families_;
+    std::optional<uint32_t> fallback_family_id_;
     mutable std::optional<std::array<int32_t,2>> signal_dimensions_;
     int level_ = 0;
     RoadMaterials roads_;

@@ -156,7 +156,15 @@ CourseScene::CourseScene(const Assets& assets, const std::vector<uint8_t>& exe, 
     for (size_t code = 0; code < tables.size(); ++code)
         pedestrian_tables_[code] = read_exe_data(exe, tables[code].first, tables[code].second * 8);
     const auto file = assets.read("DATA/FAMILIES.RSC");
-    for (const auto& entry : read_resources(file))
+    const auto family_resources = read_resources(file);
+    // 0040b8e0 / 0044aca0 use the first FAM's second category as fallback.
+    for (const auto& entry : family_resources)
+        if (entry.tag == "FAM ") {
+            fallback_family_id_ = entry.id;
+            needed.insert(entry.id);
+            break;
+        }
+    for (const auto& entry : family_resources)
         if (needed.count(entry.id) && entry.size > 24)
             families_.emplace(entry.id,
                               read_family(std::vector<uint8_t>(file.begin() + entry.offset,
@@ -196,6 +204,40 @@ const TerrainSlice& CourseScene::terrain(uint32_t section, uint32_t local) const
 }
 // 00451c20 runs when the forward neighbour has been built, before that
 // neighbour's split-height adjustment. These cached heights survive later joins.
+void CourseScene::cache_building_ground(const RouteSample&, TerrainSlice& t,
+                                       const std::array<uint16_t, 4>& families,
+                                       const std::function<uint32_t()>& random) const {
+    const auto lookup = [&](uint32_t family_id, uint32_t index) -> const CelGroup* {
+        const auto family = families_.find(family_id);
+        if (family == families_.end()) return nullptr;
+        const auto offset = family->second.resolve(1, index);
+        if (!offset) return nullptr;
+        const auto group = family->second.groups.find(*offset);
+        return group == family->second.groups.end() ? nullptr : &group->second;
+    };
+    for (size_t side = 0; side < 2; ++side) {
+        const uint8_t selector = t.selectors[side];
+        int32_t height = 0;
+        if (selector != 255) {
+            const CelGroup* group = lookup(families[selector >> 6], selector & 63);
+            if (!group) {
+                const uint32_t index = random() & 3u; // 0040b92e consumes the shared stream
+                if (fallback_family_id_) group = lookup(*fallback_family_id_, index);
+            }
+            height = group ? int32_t(group->nominal_height) * 16 : 1204;
+            if (height < 17) {
+                height = 0;
+                t.selectors[side] = 255;
+            } else if (group) {
+                const auto& cell = group->select(0x08000000, 0x08000000, logarithms_);
+                if (!cell.texture.mips.empty() && !cell.texture.mips[0].pixels.empty())
+                    t.points[2 + side][1] = cell.texture.mips[0].pixels[0] == 0 ? 1 : 0;
+            }
+        }
+        t.points[side][1] = height;
+    }
+}
+
 void CourseScene::cache_static_ground(const RouteSample& here, const RouteSample& next,
                                      RingStatics& statics,const TerrainSlice& a,const TerrainSlice& b,
                                      const RouteSample* right,const TerrainSlice* right_terrain) const {
@@ -780,6 +822,15 @@ std::vector<DrawNode> CourseScene::draw_nodes(const std::vector<RouteSample>& ro
             road.local = own ? sample.local : sample.other_local;
             road.path = own ? &sample.path : &sample.other;
             road.terrain_image = joined ? joined->terrain[r] : terrain(road.section, road.local);
+            if (ring && road.terrain_image.type == 0) {
+                const auto cached = ring->cached_building_ground(int32_t(slice.sample * 256), uint8_t(r));
+                if (cached)
+                    for (size_t side = 0; side < 2; ++side) {
+                        road.terrain_image.building_height[side] = cached->points[side][1];
+                        road.terrain_image.building_cut_roof[side] = cached->points[2 + side][1] != 0;
+                        road.terrain_image.selectors[side] = cached->selectors[side];
+                    }
+            }
             road.terrain = &road.terrain_image;
             // The live ring can lower the inward shoulder at a split. Its
             // height overlay must reach projection as well as terrain ground.

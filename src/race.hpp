@@ -607,6 +607,8 @@ class Race {
     using StaticBoxes = std::function<std::vector<std::array<int32_t, 4>>(
         const AnimationFrame&, const std::vector<uint16_t>&)>;
     void set_static_boxes(StaticBoxes boxes) { static_boxes_ = std::move(boxes); }
+    using BuildingGround = std::function<void(const RouteSample&, TerrainSlice&, const std::array<uint16_t,4>&, const std::function<uint32_t()>&)>;
+    void set_building_ground(BuildingGround source) { building_ground_ = std::move(source); }
     // Plan 34 Task 3: size the ring-terrain overlay (scene section lengths)
     // and record one ring slice's terrain for the simulation.
     void set_ground_layout(const std::vector<uint32_t>& section_sizes);
@@ -830,6 +832,7 @@ class Race {
     bool render_frame_expected_ = true;
     bool box_draw_pending_ = false;
     int32_t box_draw_camera_ = 0;
+    std::array<uint16_t,4> box_draw_families_{};
     bool sweep_statics(Rider&, Rider* half_owner = nullptr); // 0x004373f0 against the live ring slice
     void collide_car_statics(size_t only = size_t(-1));                              // 0x004368f0 runs 0x004373f0 for due cars too
     TrafficCar* static_car_ = nullptr; // the car whose sweep is running (0x0044efa0 callback)
@@ -966,6 +969,7 @@ class Race {
     StaticFrames static_frames_;
     ResidentStaticFrames resident_static_frames_;
     StaticBoxes static_boxes_;
+    BuildingGround building_ground_;
     std::vector<std::array<int32_t, 4>> resolved_static_boxes(const AnimationFrame&, uint8_t selector) const;
     std::optional<std::array<int32_t, 32>> road_separation_limits_;
     Rider static_actor_{}; // 0x004c3e90 static hazard object (rebuilt per hit)

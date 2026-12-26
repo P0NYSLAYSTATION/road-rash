@@ -123,6 +123,7 @@ struct SnapshotStateCodec {
         auto window=[&](auto& v){a(v.active,v.dx_sep,v.x_sep,v.threshold);if(v.active>1)throw std::runtime_error("Invalid window half");for(auto& h:v.halves)half(h);};
         if(a.reading){for(uint32_t i=0;i<windows;++i){uint32_t key=0;a(key);if(!ring.course_->nodes.contains(key)||ring.windows_->contains(key))throw std::runtime_error("Invalid ring window key");window((*ring.windows_)[key]);}}
         else for(auto& [key,v]:*ring.windows_){auto k=key;a(k);window(v);}
+        a(ring.building_cache_index_);
         for(auto& v:ring.shoulders_)a(v.position,v.count,v.active,v.closed,v.back_closed,v.countdown,v.bands,v.statics,v.raw_ground,v.motion_valid,v.edges,v.lanes,v.location,v.motion,v.roadway_masks,v.offsets,v.samples);
         auto ref=[&](auto& v){a(v.slot,v.half);if(v.slot>=128||v.half>1)throw std::runtime_error("Invalid tracker slice");};
         for(auto& v:ring.trackers_){a(v.active,v.kind,v.position);ref(v.slice);if(v.kind>1)throw std::runtime_error("Invalid tracker kind");}
@@ -144,8 +145,8 @@ struct SnapshotStateCodec {
     }
     static void state(Archive& a,RaceState& copy){
         auto& r=*copy.race;
-        uint32_t schema=8;a(schema);if(schema!=8)throw std::runtime_error("Unknown snapshot schema");
-        a(r.countdown_started_,r.pace_band_tick_,r.actor_seat_,r.controls_,r.slot_ac_,r.box_draw_pending_,r.box_draw_camera_);
+        uint32_t schema=9;a(schema);if(schema!=9)throw std::runtime_error("Unknown snapshot schema");
+        a(r.countdown_started_,r.pace_band_tick_,r.actor_seat_,r.controls_,r.slot_ac_,r.box_draw_pending_,r.box_draw_camera_,r.box_draw_families_);
         a.vector(r.schedule_,32);
         uint32_t ground_count=uint32_t(r.ground_.size());a(ground_count);
         if(ground_count!=r.ground_.size())throw std::runtime_error("Ground configuration mismatch");

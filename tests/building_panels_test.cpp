@@ -54,6 +54,25 @@ int main(int argc, char** argv) {
                 [&](uint8_t,int32_t,int32_t){return &texture;});
             if(cap.empty())throw std::runtime_error("Opening curb must retain its original independent height gate");
         }
+        {
+            // MEDLY L5 tick12700: the forward height is the physical
+            // cached800 projected at the next row, not precomputed720.
+            rr::BuildingPanelInput cached;
+            cached.side=1;
+            cached.near.selector=0;cached.far.selector=0;
+            cached.near.shoulder={-480844,5418464};
+            cached.far.shoulder={-1002029,5422221};
+            cached.near.height=1654400;cached.near.forward_height=1634400;
+            cached.far.height=1634400;
+            cached.far.roof_offset=817200;cached.far.forward_roof_offset=808000;
+            int end_faces=0;
+            auto count_end=[&](bool far,int32_t,int32_t){if(far)++end_faces;return &texture;};
+            (void)rr::building_draw_nodes(cached,count_end);
+            if(end_faces)throw std::runtime_error("Equal cached heights must not expose a building end");
+            cached.near.forward_height=1470960;
+            (void)rr::building_draw_nodes(cached,count_end);
+            if(end_faces!=1)throw std::runtime_error("Building cache regression must detect precomputed-height substitution");
+        }
         std::ifstream file(argc > 1 ? argv[1] : RR_SOURCE_DIR "/analysis/oracle/napa-building-fixtures.tsv");
         if (!file) {
             rr::Assets assets(rr::test::assets_root());

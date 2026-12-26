@@ -64,7 +64,13 @@ int32_t Race::allocation_ground_at(const std::vector<RouteSample>& route,const R
         if (ring) next = ring->retained_sample(int32_t((sample + 1) * 256), 1).value_or(route_half(next, 1));
         else next = route_half(next, 1);
     }
-    return terrain_height(terrain, path, ground(next), slice_path(next, next_sample), lateral, fraction,
+    auto next_ground = ground(next);
+    if (ring) {
+        const auto link = ring->forward_slice(int32_t(sample * 256), current.half);
+        const uint8_t next_half = next.dual && next.event == RoadEvent::split ? uint8_t(1) : link.second;
+        if (const auto retained = ring->retained_ground(link.first, next_half)) next_ground = *retained;
+    }
+    return terrain_height(terrain, path, next_ground, slice_path(next, next_sample), lateral, fraction,
                           next.offset - current.offset, current.offset);
 }
 namespace {

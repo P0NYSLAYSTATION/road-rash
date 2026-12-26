@@ -78,6 +78,25 @@ int main(int argc, char** argv) {
             if(rr::join_terrain_boundary(previous,before,next,after,true,0)!=0 || next.points[0][1]!=200)
                 throw std::runtime_error("Unmarked terrain boundary keeps its terrain");
         }
+        {
+            // MEDLY L5 tick6639: a retained hill points into a building
+            // neighbour whose +fc word contains its cached height960.
+            rr::TerrainSlice hill, building;
+            hill.type = 4;
+            hill.side_heights = std::array<int32_t,2>{0,0};
+            hill.points[1] = {1786,0};
+            building.type = 0;
+            building.side_heights = std::array<int32_t,2>{20,20};
+            building.points[1] = {0,960};
+            rr::PathSample here{}, next{};
+            here.left=500;here.right=250;here.shoulder_left=155;here.shoulder_right=30;
+            next.left=next.right=500;next.shoulder_left=next.shoulder_right=255;
+            if(rr::terrain_height(hill,here,building,next,163215,116)!=134)
+                throw std::runtime_error("Retained building alias participates in hill interpolation");
+            building.points[1][1]=0;
+            if(rr::terrain_height(hill,here,building,next,163215,116)!=7)
+                throw std::runtime_error("MEDLY ground regression distinguishes lost alias contents");
+        }
         const char* configured = std::getenv("RR_TEST_GROUND_FIXTURE");
         const std::string fixture = argc > 1                    ? argv[1]
                                     : configured && *configured ? configured

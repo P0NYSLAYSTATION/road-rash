@@ -3684,3 +3684,42 @@ Current live verification:build/capture-medly-l5-live-extended-20261224.py;
 log:build/capture-medly-l5-live-extended-20261224.log. Do not declare it successful
 before its actual outcome and receipt are known. Latest owner instruction:
 captures allowed, keep working, NO SHUTDOWN. This supersedes the earlier request.
+
+
+## Continued investigation: original physical alias writer recovered
+
+The writer is now identified in working-original-disassembly.asm:
+0040b8e0 takes physical sub-slice in ecx and projected row in edx.
+0040b8f1 sets edi=sub+104; the two-side loop increments edi by8.
+0040b925 resolves family category1; group byte+16 times16 is the height.
+0040b957..0040b96a turns heights below17 into0 and selector255.
+0040b98c uses height1204 when neither resource lookup succeeds.
+0040b988 writes the selected texture byte to sub+104/+10c (only valid group
+branch); 0040b991 writes height to edi-10, i.e. sub+f4/+fc.
+This proves the height/texture fields alias the first two hill point Y words
+and the following point Y words respectively. Not the projected-row writes
+at444bc3 previously considered.
+
+Call0044468e occurs in projected row initialization at444630. It executes only
+for type0, after the resource cache index mismatch at444653..444655.
+The cache is selected via source sample modulo the supplied draw count at
+443e75..443e90 /444027..44403d. Its initialization copies36 words from4c10d0
+and stores the current source sample index at444675. Exact row-cache lifetime
+must therefore be represented; blindly updating every visible slice every tick
+could reload a different family when original would retain its cache.
+
+Snapshot comparisons for physical forward sub4a3fb0 in the saved MEDLY trace:
+frame0/300 all12 point words0; frame3000 Y0/Y1=1200/880;
+frame6000=960/720; frame6300/6600=880/960, Y2/Y3=1/1;
+frame6900 slot has been rebuilt as type4. No new desktop capture was run.
+
+Native insertion points located: Race::prepare_static_boxes/apply_static_boxes
+already defer prior-frame preparation into the next simulation tick;
+TrackRing::Shoulders::raw_ground retains physical terrain; Race::vertical
+currently substitutes section-indexed ground(next), losing these alias values.
+CourseScene has resident-family assets but its precomputed building_height
+alone cannot represent the original cache update timing. Snapshot codec already
+serializes TerrainSlice and raw_ground, but any added cache state also needs
+explicit handling in src/net/snapshot_state.cpp. Do not claim134 is fixed until
+the native replay and longer existing level5 regressions are run on rebuilt code.
+No source physics approximation was inserted merely to match this one value.
