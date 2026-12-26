@@ -3723,3 +3723,20 @@ serializes TerrainSlice and raw_ground, but any added cache state also needs
 explicit handling in src/net/snapshot_state.cpp. Do not claim134 is fixed until
 the native replay and longer existing level5 regressions are run on rebuilt code.
 No source physics approximation was inserted merely to match this one value.
+
+## December 26, 2026 — captured startup AI scalar widths
+
+The header nodeaddr.<id>.p block from each bike node's linked half brain records
+60 signed words at+0..+ec (30rating currents,30targets), three signed easing
+words+12c/+130/+134, unsigned byte+165, signed lane byte+18c and signed words
++190/+194/+198. RD32 in aweman_proxy.c is int32_t, not uint32_t. An initial
+checker cast incorrectly treated target -4864 as4294962432; correcting that
+checker-only mistake restored the actual signed comparison. No simulation was
+changed or capture value hydrated to clear it. Static AiState mappings are in
+race.hpp; capture emitter and startup_brains in field_replay.hpp agree.
+All fifteen Hiway seed2 initial rating tables match their original EXE row
+(row0 for spare riders), and the rebuilt native replay compares all68 emitted
+scalars per bike (1020 additional keys) after reproducing tick1. Long Canyon
+and Napa, and saved City/Hiway/MEDLY replays pass those assertions. This is
+startup AI coverage, not a claim that all dynamic rating tables are captured
+at every later tick. Non-bike node p blocks require actor-specific mapping.

@@ -306,6 +306,41 @@ struct FieldReplay {
                 fail(key + " original " + std::to_string(it->second) + " native " + std::to_string(mine));
         }
     }
+    // Header node images are post tick 1. Compare the captured personality
+    // scalars after reproducing that countdown tick; never seed them from the
+    // capture. Native process addresses deliberately do not enter this check.
+    void startup_brains(const std::map<std::string, int64_t>& header) {
+        for (const auto& [key, address] : header) {
+            if (key.rfind("nodeaddr.", 0) != 0 || key.size() == 9 ||
+                key.find_first_not_of("0123456789", 9) != std::string::npos)
+                continue;
+            const auto type = header.find(key + ".type");
+            const auto rider = identity.find(address);
+            if (type == header.end() || type->second != 4 || rider == identity.end() || rider->second < 0)
+                continue;
+            const std::string prefix = key + ".p.";
+            if (!header.count(prefix + "0")) continue; // older capture schema
+            const auto& brain = race().riders().at(size_t(rider->second)).brain;
+            const auto word = [&](uint32_t offset, int64_t value) {
+                char hex[8];
+                std::snprintf(hex, sizeof hex, "%x", offset);
+                check(header, prefix + hex, value);
+            };
+            for (uint32_t i = 0; i < 60; ++i)
+                word(4 * i, i < 30 ? brain.rating[i] : brain.rating_tgt[i - 30]);
+            for (uint32_t i = 0; i < 3; ++i) word(0x12c + 4 * i, brain.ease[i]);
+            word(0x165, uint8_t(brain.overtake_index));
+            // The later proxy extension writes lane as a signed byte.
+            // RD32 is an int32_t read, so targets retain negative coordinates.
+            if (header.count(prefix + "18c")) {
+                word(0x18c, int8_t(brain.lane));
+                word(0x190, brain.bias);
+                word(0x194, brain.target_x);
+                word(0x198, brain.target_position);
+            }
+            if (!diff.empty()) return;
+        }
+    }
     void bike_slot(const std::map<std::string, int64_t>& f, const std::string& p, const Rider& r,
                    bool player) {
         const Bike& b = r.bike;
@@ -935,6 +970,11 @@ struct FieldReplay {
             }
         }
         identity = rider_node_identities(h, race().riders());
+        startup_brains(h);
+        if (!diff.empty()) {
+            std::cout << "first divergence at frame 0 (startup brain): " << diff << '\n';
+            return 1;
+        }
         // Frame 0 is post tick 1: run the build tick natively, then every
         // countdown tick, comparing each frame.
         for (size_t i = 0; i < green; ++i) {

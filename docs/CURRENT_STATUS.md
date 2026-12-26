@@ -1,5 +1,39 @@
 # Current status and evidence
 
+## December 26, 2026 — independent presentation and expanded AI startup checks
+
+The DX9 wrapper now presents on an independent worker, repeating the newest
+completed frame without waiting for another game frame. A latest-frame mailbox
+bounds queued images. Game vsync pacing is separate from immediate presentation.
+DX9Ex uses nonblocking presents; legacy DX9 remains supported and is now forced
+through the same scaling regression on this PC.
+
+Device creation/reset/release stay on the window thread. Reset APIs receive a
+copy of the presentation parameters, preserving dimensions for resize detection.
+Ex recovery uses CheckDeviceState; occluded/mode-change statuses are not counted
+as accepted frames. Recoverable draw-stage device loss requests a reset instead
+of permanently terminating the worker. Optional CSV tracing queues samples for
+background disk writes, and drains all entries at normal shutdown.
+
+Nine CTests pass: five display/logger checks plus four saved L5 scene replays.
+The logger test preserves all 15,000 concurrent records, temporary stage names
+and explicit cancellation. Expanded startup brain comparisons pass City, Hiway,
+MEDLY, long CANYN and long NAPA captures. Hiway seed2 now compares 1,020 additional
+initial AI scalar fields; golden-only count falls from 2,272 to 1,252. No captured
+values are copied into the simulated brain, and capture driving is unchanged.
+
+Matched fullscreen profiles still disclose producer overruns: active game
+interval 21.730 ms, paused 18.802 ms, untraced active control 19.802 ms. Immediate
+producer max is 2.043 ms. Accepted wrapper gaps stay below 16.667 ms in the paced
+active/paused/resize profiles; immediate has one 16.8452-ms startup gap and
+4.3961-ms maximum after five seconds. Fullscreen-transition game interval reaches
+28.496 ms. These results do not prove complete removal of intermittent hitches
+or whole-game parity. See VERIFICATION.md for exact scope and evidence.
+
+The earlier authorization note was incorrect: the owner's explicit standing
+build permission applies to this conversation. Builds and tests have resumed.
+No installer was executed. The source remains on port/plan33b-windows.
+
 ## December 26, 2026 — physical building caches and terrain interpolation
 
 The local correction now passes the13,005-tick MEDLY level5 arrest recording
@@ -29,8 +63,11 @@ LSP loading. Temporary quad diagnostics were removed before the final build.
 Removed the recorded-prefix EOF handoff extension from the capture helper;
 disabled its local launchers. Rebuilt helper at oracle/build-windows-live-clean
 and live wrappers use it without an input-file override. Original installation
-remains E:/RR. A new original Hiway level5 seed2 live capture is underway to
-extend coverage; it is not yet accepted evidence. The full-game parity task
+remains E:/RR. The completed original Hiway level5 seed2 live capture passes native
+comparison for 7,349 ticks, 25 sampled scenes, 1,078 placements/heights and
+7,041 nodes; 47 pedestrian animation states match. It ends in arrest, not a
+finish. Its 2,272 golden-only fields remain outside full-state acceptance.
+Evidence: build/hiway-l5-seed2-live-parity.log. No capture is active. The full-game parity task
 continues. Latest owner request is work to quota exhaustion, then shutdown;
 a thread-specific quota monitor is active. No installer execution.
 

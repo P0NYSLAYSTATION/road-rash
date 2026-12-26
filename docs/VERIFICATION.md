@@ -1,5 +1,66 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 26, 2026 — independent presenter final gate
+
+Build: build/build-presenter-20261226.ps1, exit 0; log
+build/presenter-final-build.log. Fresh targets rr-game, modern-port-test,
+runtime-timing-test, framebuffer-test and display-test. The checker was rebuilt
+with build/build-napa-detail-oracle.ps1 after correcting its RD32 signedness.
+
+Five CTests pass, zero skips:
+`ctest --test-dir build/release --output-on-failure -R '^(runtime-timing|framebuffer|display|integer-framebuffer|integer-framebuffer-legacy)$'`
+Evidence: build/presenter-final-gates.log. Unlike the earlier baseline pass,
+these checks use the rebuilt presenter. The new logger subprocess verifies
+15,000 records from three producers, temporary stage-name ownership, cancellation
+and complete draining at exit. A valid zero initial timestamp is retained.
+
+Four saved L5 scene CTests pass, zero skips:
+`ctest --test-dir build/release --output-on-failure -R '^level5-(city|hiway|medly).*render$'`
+Evidence: build/presenter-startup-regression.log. They cover City3147, Hiway6503,
+MEDLY12000 and extended MEDLY13005 ticks, including the added initial AI checks.
+
+Additional saved-capture checks, all --render-presentation --driver=human
+--coverage against E:/RR, exit0:
+- Hiway seed2:7349ticks/25windows/1078placements/7041nodes/47pedstates;
+  1252 golden-only fields,0RPM notes. build/hiway-l5-seed2-startup-audit.log.
+- CANYN:28218ticks/231windows/5780placements/58361nodes/119pedstates/4falls;
+  1154golden-only fields,161RPM notes.
+  build/canyn-l5-forward-branches-20261130-startup-audit.log.
+- NAPA:32682ticks/55windows/1477placements/13450nodes/26pedstates;
+  914golden-only fields,46RPM notes.
+  build/napa-l5-forward-driver5-20261214-startup-audit.log.
+
+Final profiles use the rebuilt queued logger, course4 level5, isolated prefs,
+and explicit fullscreen. Profiles are sequential; no original capture is run.
+
+| Profile | Frames | Max game interval ms | Accepted presents | Max accepted-present gap ms | Resets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| queue-active |1800|21.730|7550|16.3576|1|
+| queue-control (no CSV) |1800|19.802|not traced|not traced|not traced|
+| queue-paused |1800|18.802|7550|16.2012|1|
+| queue-resize |600|28.496|2873|16.6452|2|
+| queue-immediate |6000|2.043|2385|16.8452|1|
+
+All exit0. Paced profiles have zero wrapper gaps above16.667ms. Immediate has
+one such gap at0.106s; after5s its maximum is4.3961ms, zero over-budget gaps.
+Game intervals above16.667ms remain disclosed hitches. Startup and fullscreen
+transitions are not silently excluded. The queued tracer's game-present record
+counts equal measured frames+60warmup+2 for every traced profile, with no loss.
+Evidence: build/hitch-profile/<profile>.json, <profile>-runtime.csv,
+<profile>-summary.json and <profile>.log. Captured windows are1920x1080 except
+resize, which ends640x480. The older final-active-no-trace run is640x480 and
+cannot establish a causal comparison with1920x1080 traced runs. The earlier
+ex-stability overlapping-launch results remain excluded.
+
+The original periodic100ms stall was not reproduced in these final tests.
+These are bounded measurements, not whole-game, every-frame, every-field or
+unconditional hitch-free acceptance. No installer execution or new original
+capture. No capture-driver steering/input change.
+
+API facts used for reset/recovery:
+[ResetEx](https://learn.microsoft.com/en-us/windows/win32/api/d3d9/nf-d3d9-idirect3ddevice9ex-resetex),
+[CheckDeviceState](https://learn.microsoft.com/en-us/windows/win32/api/d3d9/nf-d3d9-idirect3ddevice9ex-checkdevicestate).
+
 ## December 13, 2026 — live family residency; saved CANYN scene pass
 
 Normal race drawing now resolves terrain/scenery selectors through the live
@@ -5891,3 +5952,21 @@ remains E:/RR. A new original Hiway level5 seed2 live capture is underway to
 extend coverage; it is not yet accepted evidence. The full-game parity task
 continues. Latest owner request is work to quota exhaustion, then shutdown;
 a thread-specific quota monitor is active. No installer execution.
+
+Ordinary-race follow-up: queue-normal-race ran45s at level5, game exit0, then
+its analysis script failed due to a variable-name error. Reanalysis of the
+unchanged trace (no rerun) reports after5s: wrapper maximum32.7377ms (one gap
+above16.667ms), game-presentation start gap37.482ms. The private prefs had
+vsync1. The worker's Present and main producer wait overlap for about33ms,
+so this remains an open hitch; it is not discarded as a simulation effect.
+Matched normal vsync0 DX9/SDL-D3D11 runs are the next diagnostic slice.
+
+Normal-loop comparison completed:45s level5 fullscreen each, isolated prefs and
+vsync0, no benchmark/autopilot. DX9 after5s max accepted-present gap14.752ms,
+max game-presentation start gap14.8945ms, zero intervals above16.667ms. SDL with
+D3D11 requested has max game-presentation start gap11.5264ms, also zero overbudget.
+Both game processes exit0. This does not erase the earlier vsync1 event (wrapper
+32.7377ms/main37.482ms). Remaining hitch investigation focuses on paced operation
+and confirming the owner's intermittent report over longer ordinary play.
+Evidence build/hitch-profile/normal-immediate-{dx9,sdl}-summary.json and traces.
+No original capture, installer execution, or capture-driver change in this slice.

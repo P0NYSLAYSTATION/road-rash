@@ -7,6 +7,10 @@
 #include <cstring>
 #include <algorithm>
 #include <cmath>
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <vector>
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -117,57 +121,233 @@ SDL_Surface* read_presentation_frame(SDL_Renderer* renderer) {
 #ifdef _WIN32
 namespace {
 struct Backend {
+    struct Frame {
+        int width = 0, height = 0;
+        float left = 0, top = 0, right = 0, bottom = 0;
+        bool smooth = false;
+        std::vector<uint32_t> pixels;
+    };
+    HWND hwnd = nullptr;
+    std::thread worker;
+    std::atomic<bool> stopping{false}, failed{false};
+    std::atomic<HRESULT> failure_code{D3D_OK};
+    std::atomic<bool> worker_done{false}, reset_pending{false};
+    std::mutex device_mutex;
+    std::mutex mailbox;
+    std::shared_ptr<const Frame> latest;
+    bool producer_vsync = true;
+    uint64_t producer_interval = 16'666'667, producer_next = 0;
+    // Device creation/reset/final release stay on the HWND owner thread.
+    // The worker owns normal upload/draw/Present calls; lifecycle calls exclude it.
     IDirect3D9* api = nullptr;
     IDirect3DDevice9* device = nullptr;
+    IDirect3DDevice9Ex* device_ex = nullptr;
     IDirect3DTexture9* texture = nullptr;
-    HWND hwnd = nullptr;
     D3DPRESENT_PARAMETERS parameters{};
     int texture_w = 0, texture_h = 0;
-    bool vsync = true;
+    bool present_pending = false;
     ~Backend() {
-        if (texture) texture->Release();
+        stopping = true;
+        if (worker.joinable()) {
+            while (!worker_done) { SDL_PumpEvents(); SDL_Delay(1); }
+            worker.join();
+        }
+        release_texture();
         if (device) device->Release();
         if (api) api->Release();
     }
-    bool reset(int w, int h) {
-        parameters.BackBufferWidth = UINT(w);
-        parameters.BackBufferHeight = UINT(h);
-        parameters.PresentationInterval = vsync ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
-        return SUCCEEDED(device->Reset(&parameters));
+    void release_texture() {
+        if (texture && device) device->SetTexture(0, nullptr);
+        if (texture) texture->Release();
+        texture = nullptr;
+        texture_w = texture_h = 0;
     }
-    bool initialize(SDL_Window* window) {
-        hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
-                                                        SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-        if (!hwnd) return false;
-        api = Direct3DCreate9(D3D_SDK_VERSION);
+    HRESULT reset(int w, int h) {
+        RuntimeTiming timing("presentation.dx9.reset");
+        present_pending = false;
+        release_texture();
+        auto requested = parameters;
+        requested.BackBufferWidth = UINT(w);
+        requested.BackBufferHeight = UINT(h);
+        requested.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+        // Reset/ResetEx mutate their in/out structure, including zeroing its
+        // dimensions. Preserve the requested dimensions for the resize test.
+        auto result = requested;
+        const HRESULT hr = device_ex ? device_ex->ResetEx(&result, nullptr) : device->Reset(&result);
+        if (SUCCEEDED(hr)) parameters = requested;
+        return hr;
+    }
+    bool create_device() {
+        IDirect3D9Ex* extended = nullptr;
+        // Diagnostic override also lets the fallback run on Ex-capable PCs.
+        const bool legacy = SDL_GetHintBoolean("RR_DX9_LEGACY", false);
+        if (!legacy && SUCCEEDED(Direct3DCreate9Ex(D3D_SDK_VERSION, &extended))) api = extended;
+        else api = Direct3DCreate9(D3D_SDK_VERSION);
         if (!api) return false;
-        RECT r{};
-        GetClientRect(hwnd, &r);
+        RECT client{};
+        GetClientRect(hwnd, &client);
         parameters.Windowed = TRUE;
         parameters.SwapEffect = D3DSWAPEFFECT_DISCARD;
         parameters.hDeviceWindow = hwnd;
         parameters.BackBufferFormat = D3DFMT_UNKNOWN;
-        parameters.BackBufferWidth = UINT(r.right);
-        parameters.BackBufferHeight = UINT(r.bottom);
-        parameters.PresentationInterval = D3DPRESENT_INTERVAL_ONE;
-        // Preserve simulation floating-point precision; D3D9 otherwise changes the FPU.
-        DWORD flags = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE;
-        HRESULT hr = api->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, flags, &parameters, &device);
+        parameters.BackBufferWidth = UINT(std::max<LONG>(client.right, 1));
+        parameters.BackBufferHeight = UINT(std::max<LONG>(client.bottom, 1));
+        parameters.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+        DWORD flags = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE |
+                      D3DCREATE_MULTITHREADED | D3DCREATE_NOWINDOWCHANGES;
+        const auto create = [&](DWORD behavior) {
+            auto requested = parameters;
+            if (!extended)
+                return api->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, behavior, &requested, &device);
+            const HRESULT hr = extended->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd,
+                behavior, &requested, nullptr, &device_ex);
+            device = device_ex;
+            return hr;
+        };
+        HRESULT hr = create(flags);
         if (FAILED(hr))
-            hr = api->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd,
-                                   D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &parameters,
-                                   &device);
+            hr = create(D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE |
+                        D3DCREATE_MULTITHREADED | D3DCREATE_NOWINDOWCHANGES);
+        if (SUCCEEDED(hr) && device_ex) device_ex->SetMaximumFrameLatency(1);
         return SUCCEEDED(hr);
     }
+    bool draw_failure(HRESULT result) {
+        present_pending = false;
+        if (result == D3DERR_DEVICELOST || result == D3DERR_DEVICENOTRESET) {
+            reset_pending = true;
+            return true;
+        }
+        failure_code = result;
+        return false;
+    }
+    bool draw(const Frame& frame, bool upload, bool& consumed) {
+        RECT client{};
+        GetClientRect(hwnd, &client);
+        if (client.right <= 0 || client.bottom <= 0) { SDL_Delay(10); return true; }
+        if (int(parameters.BackBufferWidth) != client.right || int(parameters.BackBufferHeight) != client.bottom) {
+            reset_pending = true;
+            return true;
+        }
+        if (!present_pending) {
+            if (!texture || texture_w != frame.width || texture_h != frame.height) {
+                release_texture();
+                texture_w = frame.width; texture_h = frame.height;
+                const HRESULT hr = device->CreateTexture(UINT(texture_w), UINT(texture_h), 1, D3DUSAGE_DYNAMIC,
+                        D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &texture, nullptr);
+                if (FAILED(hr)) return draw_failure(hr);
+                upload = true;
+            }
+            if (upload) {
+                RuntimeTiming timing("presentation.dx9.upload");
+                D3DLOCKED_RECT locked{};
+                const HRESULT hr = texture->LockRect(0, &locked, nullptr, D3DLOCK_DISCARD);
+                if (FAILED(hr)) return draw_failure(hr);
+                for (int y = 0; y < frame.height; ++y)
+                    std::memcpy(static_cast<char*>(locked.pBits) + y * locked.Pitch,
+                        frame.pixels.data() + size_t(y) * frame.width, size_t(frame.width) * 4);
+                const HRESULT unlocked = texture->UnlockRect(0);
+                if (FAILED(unlocked)) return draw_failure(unlocked);
+            }
+            struct Vertex { float x, y, z, rhw, u, v; };
+            const Vertex vertices[] = {{frame.left, frame.top, 0, 1, 0, 0},
+                {frame.right, frame.top, 0, 1, 1, 0}, {frame.left, frame.bottom, 0, 1, 0, 1},
+                {frame.right, frame.bottom, 0, 1, 1, 1}};
+            const HRESULT cleared = device->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
+            if (FAILED(cleared)) return draw_failure(cleared);
+            const HRESULT begun = device->BeginScene();
+            if (FAILED(begun)) return draw_failure(begun);
+            device->SetRenderState(D3DRS_LIGHTING, FALSE);
+            device->SetRenderState(D3DRS_ZENABLE, FALSE);
+            device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+            device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+            device->SetTexture(0, texture);
+            const auto filter = frame.smooth ? D3DTEXF_LINEAR : D3DTEXF_POINT;
+            device->SetSamplerState(0, D3DSAMP_MINFILTER, filter);
+            device->SetSamplerState(0, D3DSAMP_MAGFILTER, filter);
+            device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+            device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+            device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+            const HRESULT hr = device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, vertices, sizeof(Vertex));
+            const HRESULT ended = device->EndScene();
+            if (FAILED(hr)) return draw_failure(hr);
+            if (FAILED(ended)) return draw_failure(ended);
+            present_pending = true;
+            consumed = true;
+        }
+        RuntimeTiming timing("presentation.dx9.present");
+        const HRESULT hr = device_ex ? device_ex->PresentEx(nullptr, nullptr, nullptr, nullptr, D3DPRESENT_DONOTWAIT)
+                       : device->Present(nullptr, nullptr, nullptr, nullptr);
+        if (hr == D3DERR_WASSTILLDRAWING) { timing.cancel(); return true; }
+        present_pending = false;
+        if (hr == D3D_OK) { RuntimeTiming accepted("presentation.dx9.present.accepted"); }
+        if (hr == S_PRESENT_OCCLUDED) { SDL_Delay(10); return true; }
+        if (hr == D3DERR_DEVICELOST || hr == S_PRESENT_MODE_CHANGED) {
+            reset_pending = true;
+            return true;
+        }
+        return SUCCEEDED(hr) || draw_failure(hr);
+    }
+    void run() {
+        std::shared_ptr<const Frame> displayed;
+        while (!stopping) {
+            if (reset_pending) { SDL_Delay(1); continue; }
+            std::shared_ptr<const Frame> frame;
+            { std::lock_guard lock(mailbox); frame = latest; }
+            if (!frame) { SDL_Delay(1); continue; }
+            bool consumed = false;
+            {
+                std::lock_guard lock(device_mutex);
+                if (reset_pending) continue;
+                if (!draw(*frame, frame != displayed, consumed)) { failed = true; break; }
+            }
+            if (consumed) displayed = std::move(frame);
+            // No frame cap or wait for a new game frame: repeat the newest
+            // complete image as quickly as the swap chain accepts it.
+            std::this_thread::yield();
+        }
+        worker_done = true;
+    }
+    bool initialize(SDL_Window* window) {
+        hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+            SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+        if (!hwnd) return false;
+        if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+            mode && mode->refresh_rate > 0)
+            producer_interval = uint64_t(1e9 / mode->refresh_rate);
+        if (!create_device()) return false;
+        SDL_SetBooleanProperty(SDL_GetWindowProperties(window), "rr.presentation.dx9ex", device_ex != nullptr);
+        worker = std::thread([this] { run(); });
+        return true;
+    }
+    void set_producer_vsync(bool enabled) {
+        if (producer_vsync != enabled) {
+            producer_vsync = enabled;
+            producer_next = 0;
+        }
+    }
     bool present(SDL_Renderer* renderer) {
+        if (failed) return SDL_SetError("Direct3D 9 presentation worker failed (0x%08lx)",
+                                       static_cast<unsigned long>(failure_code.load()));
         RECT client{};
         GetClientRect(hwnd, &client);
         if (client.right <= 0 || client.bottom <= 0) return true;
-        HRESULT state = device->TestCooperativeLevel();
-        if (state == D3DERR_DEVICELOST) return true;
-        if (state == D3DERR_DEVICENOTRESET || int(parameters.BackBufferWidth) != client.right ||
-            int(parameters.BackBufferHeight) != client.bottom) {
-            if (!reset(client.right, client.bottom)) return true;
+        if (reset_pending) {
+            std::lock_guard lock(device_mutex);
+            // TestCooperativeLevel always returns S_OK for DX9Ex. Query
+            // the Ex status only while recovering, never on the hot path.
+            const HRESULT state = device_ex ? device_ex->CheckDeviceState(hwnd) : device->TestCooperativeLevel();
+            if (state == D3DERR_DEVICELOST || state == S_PRESENT_OCCLUDED) {
+                SDL_Delay(10);
+                return true;
+            }
+            if (FAILED(state) && state != D3DERR_DEVICENOTRESET)
+                return SDL_SetError("Direct3D 9 recovery failed (0x%08lx)", static_cast<unsigned long>(state));
+            const HRESULT result = reset(client.right, client.bottom);
+            if (FAILED(result)) {
+                if (result == D3DERR_DEVICELOST || result == D3DERR_DEVICENOTRESET) return true;
+                return SDL_SetError("Direct3D 9 reset failed (0x%08lx)", static_cast<unsigned long>(result));
+            }
+            reset_pending = false;
         }
         int logical_w = 640, logical_h = 480;
         SDL_RendererLogicalPresentation mode;
@@ -203,58 +383,26 @@ struct Backend {
         }
         SDL_SetNumberProperty(SDL_GetRendererProperties(renderer), "rr.framebuffer.width", frame->w);
         SDL_SetNumberProperty(SDL_GetRendererProperties(renderer), "rr.framebuffer.height", frame->h);
-        if (!texture || texture_w != frame->w || texture_h != frame->h) {
-            if (texture) {
-                texture->Release();
-                texture = nullptr;
-            }
-            texture_w = frame->w;
-            texture_h = frame->h;
-            if (FAILED(device->CreateTexture(UINT(texture_w), UINT(texture_h), 1, 0, D3DFMT_A8R8G8B8,
-                                             D3DPOOL_MANAGED, &texture, nullptr))) {
-                SDL_DestroySurface(frame);
-                return false;
-            }
-        }
-        D3DLOCKED_RECT locked{};
-        if (FAILED(texture->LockRect(0, &locked, nullptr, 0))) {
-            SDL_DestroySurface(frame);
-            return false;
-        }
+        auto packet = std::make_shared<Frame>();
+        packet->width = frame->w; packet->height = frame->h;
+        packet->left = left; packet->top = top; packet->right = right; packet->bottom = bottom;
+        packet->smooth = SDL_GetBooleanProperty(SDL_GetRendererProperties(renderer), "rr.presentation.smooth", false);
+        packet->pixels.resize(size_t(frame->w) * frame->h);
         for (int y = 0; y < frame->h; ++y)
-            std::memcpy(static_cast<char*>(locked.pBits) + y * locked.Pitch,
-                        static_cast<char*>(frame->pixels) + y * frame->pitch, size_t(frame->w) * 4);
-        texture->UnlockRect(0);
+            std::memcpy(packet->pixels.data() + size_t(y) * frame->w,
+                static_cast<const char*>(frame->pixels) + y * frame->pitch, size_t(frame->w) * 4);
         SDL_DestroySurface(frame);
-        struct Vertex {
-            float x, y, z, rhw, u, v;
-        };
-        const Vertex vertices[] = {{left, top, 0, 1, 0, 0},
-                                   {right, top, 0, 1, 1, 0},
-                                   {left, bottom, 0, 1, 0, 1},
-                                   {right, bottom, 0, 1, 1, 1}};
-        device->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
-        if (FAILED(device->BeginScene())) return false;
-        device->SetRenderState(D3DRS_LIGHTING, FALSE);
-        device->SetRenderState(D3DRS_ZENABLE, FALSE);
-        device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-        device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-        device->SetTexture(0, texture);
-        const auto filter = SDL_GetBooleanProperty(SDL_GetRendererProperties(renderer),
-                                                   "rr.presentation.smooth", false) ? D3DTEXF_LINEAR : D3DTEXF_POINT;
-        device->SetSamplerState(0, D3DSAMP_MINFILTER, filter);
-        device->SetSamplerState(0, D3DSAMP_MAGFILTER, filter);
-        device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
-        device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-        device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
-        HRESULT hr = device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, vertices, sizeof(Vertex));
-        device->EndScene();
-        if (FAILED(hr)) return false;
-        {
-            RuntimeTiming timing("presentation.dx9.present");
-            hr = device->Present(nullptr, nullptr, nullptr, nullptr);
+        { std::lock_guard lock(mailbox); latest = std::move(packet); }
+        if (producer_vsync) {
+            const uint64_t now = SDL_GetTicksNS();
+            if (producer_next > now) {
+                RuntimeTiming timing("presentation.producer.wait");
+                SDL_DelayPrecise(producer_next - now);
+            }
+            const uint64_t after = SDL_GetTicksNS();
+            producer_next = std::max(producer_next + producer_interval, after);
         }
-        return SUCCEEDED(hr) || hr == D3DERR_DEVICELOST;
+        return true;
     }
 };
 std::unordered_map<SDL_Renderer*, std::unique_ptr<Backend>> backends;
@@ -283,7 +431,8 @@ bool create_game_window_renderer(const char* title, int w, int h, SDL_WindowFlag
             return SDL_SetError("Direct3D 9 device initialization failed");
         }
         backends[*renderer] = std::move(backend);
-        SDL_Log("Presentation: Direct3D 9, main window only");
+        SDL_Log("Presentation: Direct3D 9%s, independent worker, main window only",
+                SDL_GetBooleanProperty(SDL_GetWindowProperties(*window), "rr.presentation.dx9ex", false) ? "Ex" : "");
         return true;
     }
 #endif
@@ -333,11 +482,7 @@ void presentation_vsync(SDL_Renderer* renderer, int vsync) {
 #ifdef _WIN32
     auto it = backends.find(renderer);
     if (it != backends.end()) {
-        auto& b = *it->second;
-        if (b.vsync != (vsync != 0)) {
-            b.vsync = vsync != 0;
-            b.reset(int(b.parameters.BackBufferWidth), int(b.parameters.BackBufferHeight));
-        }
+        it->second->set_producer_vsync(vsync != 0);
         return;
     }
 #endif

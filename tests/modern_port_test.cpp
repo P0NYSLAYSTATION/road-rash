@@ -86,7 +86,8 @@ int main(int argc, char** argv) {
             std::cout << "XInput/DirectInput axis, trigger, POV, button and boost checks passed\n";
             return 0;
         }
-        if (mode == "scaling" || mode == "scaling-sdl") {
+        if (mode == "scaling" || mode == "scaling-sdl" || mode == "scaling-legacy") {
+            SDL_SetHint("RR_DX9_LEGACY", mode == "scaling-legacy" ? "1" : "0");
             SDL_setenv_unsafe("SDL_VIDEODRIVER", "windows", 1);
             SDL_setenv_unsafe("RR_RENDERER", mode == "scaling-sdl" ? "sdl" : "dx9", 1);
             require(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
@@ -95,6 +96,9 @@ int main(int argc, char** argv) {
             require(create_game_window_renderer("Scaling validation", 1000, 700, SDL_WINDOW_HIDDEN, &window,
                                                 &renderer),
                     SDL_GetError());
+            if (mode == "scaling-legacy")
+                require(!SDL_GetBooleanProperty(SDL_GetWindowProperties(window), "rr.presentation.dx9ex", false),
+                        "legacy DX9 override created an Ex device");
             require(!(SDL_WasInit(SDL_INIT_GAMEPAD) & SDL_INIT_GAMEPAD),
                     "SDL controller subsystem was initialized");
             SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
