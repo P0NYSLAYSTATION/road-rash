@@ -280,6 +280,10 @@ int main() {
                   "car contact must gate the ascending outer node's due tick");
             check((car.motion.u8(0x1f4) != 0) == (scenario != 0),
                   "car response marks only eligible contacts");
+            check(b.i32(0x1a0) == (scenario != 0 ? rr::contact_node_id(0x10, 0) : 0),
+                  "eligible bike retains the car partner; ineligible pair leaves its link clear");
+            check(car.motion.i32(0x1a0) == (scenario != 0 ? rr::contact_node_id(4, 0) : 0),
+                  "eligible car retains the bike partner before its response callback");
             if (scenario == 1)
                 check(car.motion.i32(0x1f8) == 240, "crossing car contact with bike starts240 tick pause");
         }
@@ -322,6 +326,9 @@ int main() {
             race.step(0);
             check(crossing.motion.i32(0x1f8) == 60,
                   "crossing car contact with another car starts a60 tick pause");
+            check(approach.motion.i32(0x1a0) == rr::contact_node_id(0x10, 1) &&
+                      crossing.motion.i32(0x1a0) == rr::contact_node_id(0x10, 0),
+                  "car pair retains reciprocal pool identities across both callbacks");
         }
         for (bool blocker : {false, true}) {
             rr::Opponent opponent{rr::BikeSpec{}, 90, 0, 0, 0, 1};

@@ -28,6 +28,11 @@ struct AnimationFrame;
 // at most 0x14 steps per frame.
 constexpr int ticks_per_second = 60;
 constexpr int max_steps_per_frame = 20;
+// Original object+1a0 retains its last contact partner. Encode dynamic
+// object identity without storing process pointers in snapshots/replays.
+constexpr int32_t contact_node_id(uint32_t type, uint32_t slot) {
+    return int32_t(0x40000000u | ((type & 0x3fu) << 20) | (slot & 0xfffffu));
+}
 // Nitro configuration: six words the setup copies from the player's bike
 // spec at +0x14c (0x0040b0e0: recharge, boost Q8 multiplier, max charge,
 // charges, minimum activation, tail-rate seed). The EXE defaults at

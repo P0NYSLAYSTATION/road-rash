@@ -53,6 +53,7 @@ struct FieldReplay {
     std::set<std::string> observed;
     std::map<int64_t, int> identity;         // node address -> native rider (-1 other)
     std::map<int64_t, int64_t> address_type; // node address -> +0xc4 at frame 0
+    std::map<int64_t, int32_t> contact_nodes; // captured pool address -> stable native contact ID
     Race& race() { return *setup.instance.race; }
 
     // Native slot list: rider index and node type per golden rider.<k>.
@@ -155,6 +156,9 @@ struct FieldReplay {
                 return;
             }
             const auto& p = *native;
+            const auto address = std::stoull(prefix.substr(4, prefix.size() - 5), nullptr, 16);
+            const auto slot = uint32_t(native - setup.instance.pedestrians->pool().data());
+            contact_nodes[int64_t(address)] = contact_node_id(0x20, slot);
             const auto& b = p.body.bike;
             // Optional extended motion words also cover allocation-time ground
             // height and its previous-position copy. Older immutable captures
@@ -341,6 +345,114 @@ struct FieldReplay {
             if (!diff.empty()) return;
         }
     }
+    void slice_identity(const std::map<std::string, int64_t>& frame, const std::string& key,
+                        size_t sample, uint8_t half, bool present = true) {
+        const auto pointer = frame.find(key);
+        if (pointer == frame.end() || !diff.empty()) return;
+        used.insert(key);
+        if ((pointer->second != 0) != present) {
+            fail(key + " slice presence original " + std::to_string(pointer->second != 0) +
+                 " native " + std::to_string(present));
+            return;
+        }
+        if (!present) return;
+        const int64_t offset = pointer->second - 0x0049f250;
+        const int64_t part = offset % 0x2f8;
+        if (offset < 0 || offset >= 128 * 0x2f8 || (part != 0x30 && part != 0x194))
+            fail(key + " pointer outside original physical ring");
+        else if (size_t(offset / 0x2f8) != (sample & 127) || uint8_t(part == 0x194) != half)
+            fail(key + " slice identity original " + std::to_string(offset / 0x2f8) + "/" +
+                 std::to_string(part == 0x194) + " native " + std::to_string(sample & 127) + "/" +
+                 std::to_string(half));
+    }
+    void startup_grid(const std::map<std::string, int64_t>& header, const std::string& key,
+                      const Rider& actor) {
+        if (!header.count(key + ".grid.available")) return;
+        const auto* ring = setup.instance.ring.get();
+        if (!ring) { fail("capture has grid geometry but native replay has no ring"); return; }
+        const auto& route = race().route_for(actor.route);
+        auto cursor = ring->forward_slice(int32_t(actor.sample * 256),
+                                         actor.slice_half.value_or(route.at(actor.sample).half));
+        check(header, key + ".grid.available", 1);
+        slice_identity(header, key + ".grid.next", size_t(cursor.first >> 8), cursor.second);
+        const auto lanes = ring->slice_lanes(cursor.first, cursor.second);
+        const auto centre = ring->retained_offset(cursor.first, cursor.second);
+        if (!lanes || !centre) { fail(key + " missing native retained grid geometry"); return; }
+        check(header, key + ".grid.next_2c", (*lanes)[0]);
+        check(header, key + ".grid.next_cc", *centre);
+        check(header, key + ".grid.bends", 8);
+        for (int i = 0; i < 8 && diff.empty(); ++i) {
+            const auto motion = ring->retained_motion(cursor.first, cursor.second);
+            if (!motion) { fail(key + " missing native retained bend " + std::to_string(i)); return; }
+            // Original +b4 is atan(bend)<<14, not the path's bend byte.
+            int32_t angle = atan_ratio(setup.assets.physics, motion->first) * (1 << 14);
+            if (angle > 0x7fffff) angle -= 0x1000000;
+            check(header, key + ".grid.bend." + std::to_string(i), angle);
+            cursor = ring->forward_slice(cursor.first, cursor.second);
+        }
+    }
+    void startup_bikes(const std::map<std::string, int64_t>& header) {
+        // Solo fixtures intentionally hydrate frozen bikes from these words.
+        // Only a full-field capture independently tests native initialization.
+        const auto solo = header.find("solo");
+        if (solo != header.end() && solo->second != 0) return;
+        for (const auto& [key, address] : header) {
+            if (key.rfind("nodeaddr.", 0) != 0 || key.size() == 9 ||
+                key.find_first_not_of("0123456789", 9) != std::string::npos)
+                continue;
+            const auto type = header.find(key + ".type");
+            const auto rider = identity.find(address);
+            if (type == header.end() || type->second != 4 || rider == identity.end() || rider->second < 0)
+                continue;
+            if (!header.count(key + ".frozen.available")) continue; // older capture schema
+            check(header, key + ".frozen.available", 1);
+            const auto& actor = race().riders().at(size_t(rider->second));
+            const auto& bike = actor.bike;
+            for (uint32_t off : {0x30u, 0x34u, 0x38u, 0x3cu, 0x108u, 0x10cu, 0x110u, 0x2f4u}) {
+                char hex[8];
+                std::snprintf(hex, sizeof hex, "%x", off);
+                check(header, key + ".bike_" + hex, bike.i32(int(off)));
+            }
+            check(header, key + ".bike_c0", bike.u8(0xc0));
+            const size_t previous = actor.wall_previous_sample.value_or(actor.previous_sample);
+            const auto& route = race().route_for(actor.route);
+            const uint8_t half = actor.previous_slice_half.value_or(route.at(previous).half);
+            // +40 retains the prior slice after visibility clears current
+            // +2c. Native wall traversal also retains this previous sample.
+            slice_identity(header, key + ".bike_40", previous, half);
+            if (diff.empty()) startup_grid(header, key, actor);
+            if (!diff.empty()) return;
+        }
+    }
+    void contact_links(const std::map<std::string, int64_t>& frame,
+                       const std::vector<std::pair<int, uint32_t>>& native_slots) {
+        for (size_t slot = 0; slot < native_slots.size() && diff.empty(); ++slot) {
+            if (native_slots[slot].second != 4) continue;
+            const std::string key = "rider." + std::to_string(slot) + ".raw_1a0";
+            const auto value = frame.find(key);
+            if (value == frame.end()) continue;
+            const int64_t address = uint32_t(value->second);
+            int32_t expected = 0;
+            if (address == 0x004c3e90) expected = 0x004c3e90;
+            else if (address != 0) {
+                const auto rider = identity.find(address);
+                const auto type = address_type.find(address);
+                if (rider != identity.end() && rider->second >= 0 && type != address_type.end() &&
+                    (type->second == 4 || type->second == 8))
+                    expected = contact_node_id(uint32_t(type->second), uint32_t(rider->second));
+                else if (const auto pool = contact_nodes.find(address); pool != contact_nodes.end())
+                    expected = pool->second;
+                else {
+                    fail(key + " unresolved captured contact partner " + std::to_string(address));
+                    return;
+                }
+            }
+            const int32_t native = race().riders()[size_t(native_slots[slot].first)].half_object.i32(0x1a0);
+            if (native != expected)
+                fail(key + " contact partner original ID " + std::to_string(expected) +
+                     " native ID " + std::to_string(native));
+        }
+    }
     void bike_slot(const std::map<std::string, int64_t>& f, const std::string& p, const Rider& r,
                    bool player) {
         const Bike& b = r.bike;
@@ -362,21 +474,9 @@ struct FieldReplay {
         check(f, p + "lat108", b.i32(0x108));
         check(f, p + "lat10c", b.i32(0x10c));
         check(f, p + "yaw60", b.i32(0x60));
-        // 0045539a builds the fixed 128-row ring at0049f250, stride2f8;
-        // its sub-slices start at30/194. Normalize the measured pointer,
-        // rather than inferring a slice from position: an object can move
-        // past a self-linked split end while retaining the endpoint slice.
-        const auto slice = f.find(p + "slice_ptr");
-        if (diff.empty() && slice != f.end() && slice->second != 0) {
-            used.insert(slice->first);
-            const int64_t offset = slice->second - 0x0049f250;
-            const int64_t part = offset % 0x2f8;
-            if (offset < 0 || offset >= 128 * 0x2f8 || (part != 0x30 && part != 0x194))
-                fail(p + "slice pointer outside original ring");
-            else if (size_t(offset / 0x2f8) != (r.sample & 127))
-                fail(p + "slice slot original " + std::to_string(offset / 0x2f8) +
-                     " native " + std::to_string(r.sample & 127));
-        }
+        // Compare both the physical slot and its left/right sub-slice.
+        const auto& own_route = race().route_for(r.route);
+        slice_identity(f, p + "slice_ptr", r.sample, r.slice_half.value_or(own_route.at(r.sample).half));
         for (const auto& [key, value] : f) {
             if (!diff.empty() && !all) return;
             if (key.rfind(p + "bike_", 0) != 0) continue;
@@ -410,15 +510,7 @@ struct FieldReplay {
                 continue;
             } // pointers (raw_1a0 contact link likewise below)
             if (off == 0x1a0) {
-                // 0x004368f0 contact-link host pointer (+0x68): set to the
-                // partner object when a pair contacts (here the crash body
-                // linked to its bike at tick 2700). Process-specific address,
-                // never equal across runs: compare as non-state (like
-                // bike_44/slice_ptr). The link only gates body-static
-                // contacts; any behavioral effect surfaces as a sim-field
-                // divergence, which remains fatal. Revisit with identity
-                // resolution if one traces here.
-                used.insert(key);
+                used.insert(key); // normalized after current pool identities are matched
                 continue;
             }
             int64_t native;
@@ -597,6 +689,10 @@ struct FieldReplay {
             check(f, p + "position", active[i]->position);
             check(f, p + "lateral", active[i]->lateral);
             check(f, p + "speed", active[i]->speed);
+            if (diff.empty()) {
+                const auto slot = uint32_t(active[i] - setup.instance.traffic->cars().data());
+                contact_nodes[int64_t(std::stoull(addresses[i], nullptr, 16))] = contact_node_id(0x10, slot);
+            }
             if (g.frames[0].count("ring.car_schema") && g.frames[0].at("ring.car_schema") == 2) {
                 check(f, p + "kind", active[i]->kind);
                 check(f, p + "vehicle", active[i]->vehicle);
@@ -911,6 +1007,7 @@ struct FieldReplay {
         }
         if (diff.empty()) pedestrians(f);
         if (diff.empty()) cars(f);
+        if (diff.empty()) contact_links(f, native_slots);
         if (diff.empty()) nodes(f);
         if (diff.empty()) sched_and_ring(f);
         if (diff.empty()) return false;
@@ -961,7 +1058,7 @@ struct FieldReplay {
                           << " lateral original "
                           << (c == captured.end() ? std::string("missing") : std::to_string(c->second))
                           << " native " << r.bike.i32(0x28) << '\n';
-                const auto& route = race().route_for(size_t(&r - race().riders().data()));
+                const auto& route = race().route_for(r.route);
                 std::cout << "spawn sample " << r.sample << ": next bends";
                 for (size_t j = r.sample + 1; j < route.size() && j <= r.sample + 8; ++j)
                     std::cout << ' ' << route[j].path.bend;
@@ -971,8 +1068,9 @@ struct FieldReplay {
         }
         identity = rider_node_identities(h, race().riders());
         startup_brains(h);
+        if (diff.empty()) startup_bikes(h);
         if (!diff.empty()) {
-            std::cout << "first divergence at frame 0 (startup brain): " << diff << '\n';
+            std::cout << "first divergence at frame 0 (startup state): " << diff << '\n';
             return 1;
         }
         // Frame 0 is post tick 1: run the build tick natively, then every

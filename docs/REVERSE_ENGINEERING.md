@@ -3740,3 +3740,16 @@ scalars per bike (1020 additional keys) after reproducing tick1. Long Canyon
 and Napa, and saved City/Hiway/MEDLY replays pass those assertions. This is
 startup AI coverage, not a claim that all dynamic rating tables are captured
 at every later tick. Non-bike node p blocks require actor-specific mapping.
+
+## December 26, 2026 — reciprocal contact link writes
+
+Working E:/RR/ROADRASH.EXE004369ea bytes89bea0010000 store EDI at outer+1a0;
+004369f0 bytes89b7a0010000 store ESI at partner+1a0. Both precede004369f6 call
+00436a40 and both contact callbacks. The last eligible pair wins; pointers
+persist until a later write or explicit object/crash initialization. Original
+City919 links AI halves; MEDLY1727/8674 links the player half to its own bike,
+although separation itself returns early for the owning bike/half relationship.
+Native now stores typed stable IDs and mirrors the body word into half_object.
+Tests normalize original rider identities and car/ped pool matches, retaining
+pool-address mappings after retirement. Unknown captured partners fail rather
+than being silently accepted. All seven tested L5 recordings match these IDs.

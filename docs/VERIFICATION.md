@@ -1,5 +1,36 @@
 # Verification log (all sessions September 28, 2026)
 
+## December 26, 2026 — contact identity and physical slice checks
+
+Build: build/build-napa-detail-oracle.ps1 and build/build-contact-state-units.ps1,
+exit0. Regression before fix: contact-link-scene-gates.log failed City919,
+MEDLY1727 and extendedMEDLY8674 on raw_1a0 presence. After reciprocal writes,
+contact-link-fix-scene-gates.log passes4/4. Stronger exact partner normalization
+also passes4/4 in build/contact-identity-scene-gates.log, with no state hydration.
+
+Additional --render-presentation --driver=human --coverage replays pass:
+Hiway7349ticks/25windows/7041nodes/892uncomparedkeys;
+Canyon28218/231/58361/794;Napa32682/55/13450/554.
+Logs build/{hiway-l5-seed2-live-20261226,canyn-l5-forward-branches-20261130,
+napa-l5-forward-driver5-20261214}-contact-identity-audit.log.
+Compared initial bike history/flags/velocities, cached previous-slice identity,
+AI next-slice lane width/centre/eight bend angles and per-tick physical slice
+HALF as well as slot.360 additional header observations checked per15-bike capture.
+
+`ctest --test-dir build/release --output-on-failure -R '^(car_contact|race_schedule|snapshot)$'`
+passes3/3, zero skips; log build/contact-state-final-unit-gates.log. New synthetic
+assertions require reciprocal bike/car and car/car IDs, no link for ineligible
+pairs, and links preserved through callbacks. Snapshot test covers byte-state
+round-trip. Race tests with real assets remain level5; no original capture,
+HUD investigation or unrelated fixed-issue tests in this parity slice.
+
+Checker corrections during extension: +40 is a retained slice pointer, not an
+integer coordinate; its presence is independent of current +2c visibility.
+route_for takes road0/1, not rider index. Those intermediate checker failures
+were corrected and are not counted as simulation defects. Full-game/every-frame
+rendering/every-field parity remains open. Existing RPM timing notes remain
+reported separately; goldens and replay driving are unchanged.
+
 ## December 26, 2026 — independent presenter final gate
 
 Build: build/build-presenter-20261226.ps1, exit 0; log

@@ -5519,6 +5519,18 @@ void Race::collide_riders() {
             if (!a.sample || !b.sample || !(a.roadway_mask & b.roadway_mask & 3)) continue;
             const int32_t dz = (ab.i32(0x20) - bb.i32(0x20)) - bb.i32(0x17c) + ab.i32(0x17c);
             if (std::abs(dz) > ab.i32(0x17c) + bb.i32(0x17c)) continue;
+            // 004369ea/004369f0: retain both partner identities before
+            // separation and either response callback. A later pair wins.
+            const auto contact_id = [](const ScanObject& node) {
+                const int slot = node.rider >= 0 ? node.rider : node.car >= 0 ? node.car : node.pedestrian;
+                return contact_node_id(node.type, uint32_t(slot));
+            };
+            ab.i32(0x1a0) = contact_id(b);
+            bb.i32(0x1a0) = contact_id(a);
+            if (a.rider >= 0 && a.type == 8)
+                riders_[size_t(a.rider)].half_object.i32(0x1a0) = ab.i32(0x1a0);
+            if (b.rider >= 0 && b.type == 8)
+                riders_[size_t(b.rider)].half_object.i32(0x1a0) = bb.i32(0x1a0);
             if (a.car >= 0 || b.car >= 0) {
                 contact_car_nodes(a, b);
             } else if (a.rider >= 0 && b.rider >= 0) {

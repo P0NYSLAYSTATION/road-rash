@@ -1,5 +1,21 @@
 # Port progress
 
+## December 26, 2026 — retained contact-partner parity
+
+New recorded-state comparisons exposed missing rider contact links: City tick919
+and Sierra Nevada ticks1727/8674 had non-null original half+1a0 and zero native.
+The working E:/RR executable writes both partner pointers at004369ea/004369f0,
+before separation and callbacks. The port now retains reciprocal stable object
+IDs at the same dispatch point, including the half-object mirror. No RNG or
+movement rule changed. IDs identify node type and native pool/rider slot without
+serializing native memory addresses.
+
+Exact normalized partner identities now pass four saved City/Hiway/MEDLY L5 scene
+CTests and the additional Hiwayseed2/Canyon/Napa recordings. Three affected
+synthetic contact/scheduler/snapshot checks pass, including new assertions for
+both partners and ineligible pairs. No skips. Evidence and limits below; this
+is not a claim of complete game parity.
+
 ## December 26, 2026 — independent presentation and expanded AI startup checks
 
 The DX9 wrapper now presents on an independent worker, repeating the newest
